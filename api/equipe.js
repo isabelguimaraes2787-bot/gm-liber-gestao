@@ -1,7 +1,7 @@
 module.exports = async function manageTeam(request,response) {
   response.setHeader('Cache-Control','no-store');
-  if (request.method !== 'POST') {
-    response.setHeader('Allow','POST');
+  if (!['GET','POST'].includes(request.method)) {
+    response.setHeader('Allow','GET, POST');
     return response.status(405).json({error:'Método indisponível.'});
   }
 
@@ -25,7 +25,9 @@ module.exports = async function manageTeam(request,response) {
   if (workspace?.perfil !== 'admin') return response.status(403).json({error:'Acesso administrativo necessário.'});
 
   const key = process.env.SUPABASE_SECRET_KEY?.trim();
-  if (!key?.startsWith('sb_secret_')) {
+  const enabled = Boolean(key?.startsWith('sb_secret_'));
+  if (request.method === 'GET') return response.status(200).json({enabled});
+  if (!enabled) {
     return response.status(503).json({error:'Configure SUPABASE_SECRET_KEY no servidor para cadastrar usuários.'});
   }
   const {perfil} = request.body ?? {};
@@ -33,7 +35,8 @@ module.exports = async function manageTeam(request,response) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !['operador','leitura'].includes(perfil)) {
     return response.status(400).json({error:'Informe um e-mail válido e selecione um perfil.'});
   }
-  const origin = process.env.APP_ORIGIN?.trim().replace(/\/$/,'');
+  const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const origin = process.env.APP_ORIGIN?.trim().replace(/\/$/,'') || (production && 'https://' + production);
   if (!/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(origin ?? '') &&
       !/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin ?? '')) {
     return response.status(503).json({error:'Configure APP_ORIGIN com a URL do painel para enviar convites.'});
@@ -61,9 +64,12 @@ module.exports = async function manageTeam(request,response) {
     await adminPost('/rest/v1/rpc/vincular_equipe',{p_owner:workspace.owner_id,p_user:id,p_perfil:perfil});
     return response.status(201).json({invited});
   } catch(error) {
+    if ([401,403].includes(error.status)) return response.status(503).json({error:'O Supabase recusou a credencial do servidor. Confira a chave secreta na Vercel.'});
     if (error.status === 409) return response.status(409).json({error:'Este usuário já tem vínculo. Confira a lista da equipe.'});
     if ([400,422,429].includes(error.status)) {
-      return response.status(error.status).json({error:'O Supabase não aceitou o convite. Confira o e-mail, o SMTP e os limites de envio.'});
+      const message = error.status === 429 ? 'Limite de envio de e-mails atingido. Tente mais tarde.' :
+        'O Supabase recusou o convite. Confira o endereço e a configuração de SMTP do projeto.';
+      return response.status(error.status).json({error:message});
     }
     return response.status(502).json({error:'Não foi possível cadastrar o usuário agora.'});
   }

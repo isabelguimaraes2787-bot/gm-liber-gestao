@@ -59,3 +59,35 @@ export function bindPasswordForms(cloud, onPasswordUpdated) {
     }
   };
 }
+
+export function bindAccountDialog(cloud) {
+  const byId = id => document.getElementById(id);
+  const dialog = byId('accountDialog');
+  const form = byId('changePasswordForm');
+  const notice = byId('changePasswordStatus');
+  byId('accountOpen').onclick = () => {
+    form.reset();
+    notice.textContent = '';
+    byId('accountEmail').textContent = cloud.accountEmail();
+    dialog.showModal();
+  };
+  byId('accountClose').onclick = () => dialog.close();
+  dialog.onclose = () => form.reset();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const {currentPassword,newPassword,confirmation} = form.elements;
+    if (newPassword.value !== confirmation.value || newPassword.value === currentPassword.value) {
+      notice.textContent = newPassword.value === currentPassword.value ? 'Escolha uma senha diferente da atual.' : 'As senhas novas precisam ser iguais.';
+      return;
+    }
+    const button = event.submitter;
+    button.disabled = true;
+    notice.textContent = 'Salvando…';
+    try {
+      await cloud.changePassword(currentPassword.value,newPassword.value);
+      form.reset();
+      notice.textContent = 'Sua senha foi alterada.';
+    } catch(error) { notice.textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+}

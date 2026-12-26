@@ -281,3 +281,35 @@ header{background:#092142}.tabs button[aria-current=true]{background:#254569}.br
   .admin-overview{grid-template-columns:1fr}
   .admin-section form>label{flex:1 1 135px}
 }
+
+.mobile-navigation{display:none}
+#accountDialog{width:min(460px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+#changePasswordForm{display:grid;gap:12px}
+#changePasswordForm h3{margin-top:5px}
+#changePasswordStatus:empty{display:none}
+#app>main,#app #content,#app .panel,#app .admin-section input{min-width:0;max-width:100%}
+#app #content .received-table,#app #content .closing-table{max-width:100%;overflow:auto}
+.admin-section .invite-form{display:grid;grid-template-columns:minmax(0,2fr) minmax(120px,1fr) auto}
+#app>header nav{max-width:none}
+@media screen and (min-width:1050px){
+  #app>header{height:100dvh}
+  #app>header .account-tools{row-gap:8px}
+  #app>header #profileLabel{flex-basis:100%}
+}
+@media screen and (max-width:760px){
+  #app>header .tabs{display:none}
+  #app>header nav{padding:12px 14px;gap:10px}
+  #app>header .brand img{width:38px;height:38px;object-fit:contain}
+  #app>header .brand{font-size:1rem}
+  #app>header .account-tools{gap:5px;font-size:.83rem}
+  #app>header .account-tools button{padding:6px 8px}
+  #app>header .account-tools #profileLabel{display:none}
+  #app>header .theme-control{display:none}
+  .mobile-navigation{display:flex;align-items:center;gap:8px;order:3;flex:1 0 100%;font-size:.82rem}
+  .mobile-navigation select{flex:1;min-width:0;max-width:100%;background:#fff;color:var(--ink);padding:7px 9px}
+  #app>main{padding:16px 12px 28px}
+  #app .hero{padding-top:7px;gap:12px}
+  #app .admin-section .invite-form{grid-template-columns:minmax(0,1fr)}
+  #app .admin-section .invite-form button{justify-self:start}
+  #app .member-list form>strong{flex-basis:100%}
+}

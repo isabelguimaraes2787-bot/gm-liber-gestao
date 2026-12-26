@@ -97,6 +97,36 @@ export const cloud = (() => {
     }));
   }
 
+  async function inviteStatus() {
+    const active = await getSession();
+    return responseValue(await fetch('/api/equipe',{
+      headers:{Authorization:'Bearer ' + active.access_token},cache:'no-store'
+    }));
+  }
+
+  async function changePassword(currentPassword, password) {
+    const active = await getSession();
+    if (!active.user?.email) throw new Error('Entre novamente para trocar a senha.');
+    let verified;
+    try {
+      verified = await auth('token?grant_type=password',{email:active.user.email,password:currentPassword});
+    } catch(error) {
+      if (error.status === 400 || error.status === 401) throw new Error('A senha atual está incorreta.');
+      throw error;
+    }
+    if (verified.user?.id !== active.user.id) throw new Error('Entre novamente para trocar a senha.');
+    const headers = {apikey:config.key,Authorization:'Bearer ' + verified.access_token};
+    try {
+      const user = await responseValue(await fetch(config.url + '/auth/v1/user',{
+        method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({password})
+      }));
+      remember({...verified,user});
+    } catch(error) {
+      await fetch(config.url + '/auth/v1/logout?scope=local',{method:'POST',headers}).catch(()=>{});
+      throw error;
+    }
+  }
+
   async function requestPassword(email) {
     await auth('recover?redirect_to=' + encodeURIComponent(location.origin + '/'),{email});
   }
@@ -182,7 +212,7 @@ export const cloud = (() => {
   }
 
   return {init,context,hasSession:()=>Boolean(session),hasPasswordLink:()=>Boolean(passwordLink),
-    discardPasswordLink:()=>{passwordLink=null;},signIn,signOut,requestPassword,updatePassword,
+    accountEmail:()=>session?.user?.email ?? '',discardPasswordLink:()=>{passwordLink=null;},signIn,signOut,requestPassword,updatePassword,changePassword,inviteStatus,
     load,loadReminderRun,save,upload,download,remove,invite,
     loadAdmin:()=>rpc('administracao_painel'),setStorageLimit:p_bytes=>rpc('configurar_limite',{p_bytes}),
     updateMember:(p_user,p_perfil,p_ativo)=>rpc('editar_membro_painel',{p_user,p_perfil,p_ativo})};

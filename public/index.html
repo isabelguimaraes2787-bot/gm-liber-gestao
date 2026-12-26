@@ -49,7 +49,8 @@
     <button data-view="vehicleQueries">Consultas de veículos</button>
     <button data-view="admin" id="adminNav" hidden>Administração</button>
   </div>
-  <div class="account-tools"><span id="profileLabel"></span><label class="theme-control" for="themeChoice">Tema
+  <label class="mobile-navigation" for="mobileView">Seção<select id="mobileView"></select></label>
+  <div class="account-tools"><span id="profileLabel"></span><button type="button" id="accountOpen">Minha conta</button><label class="theme-control" for="themeChoice">Tema
     <select id="themeChoice"><option value="imobiliaria">Imobiliária</option><option value="natal">Natal</option></select>
   </label><button id="logout" type="button">Sair</button></div>
 </nav></header>
@@ -66,6 +67,16 @@
   <input id="legacyFile" type="file" accept=".html,text/html" hidden><input id="backup" type="file" accept=".json,application/json" hidden>
 </section>
 </main>
+<dialog id="accountDialog" aria-labelledby="accountTitle">
+  <div class="panel-head"><div><h2 id="accountTitle">Minha conta</h2><p id="accountEmail" class="meta"></p></div><button type="button" id="accountClose">Fechar</button></div>
+  <form id="changePasswordForm">
+    <h3>Trocar senha</h3>
+    <label>Senha atual<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+    <label>Nova senha<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Confirme a nova senha<input name="confirmation" type="password" autocomplete="new-password" minlength="8" required></label>
+    <button class="primary" type="submit">Salvar nova senha</button><p id="changePasswordStatus" role="status"></p>
+  </form>
+</dialog>
 <dialog id="paymentEditor" aria-labelledby="paymentTitle">
 <form id="paymentForm">
 <h2 id="paymentTitle">Registrar pagamento</h2>

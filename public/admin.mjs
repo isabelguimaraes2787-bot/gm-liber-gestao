@@ -47,10 +47,12 @@ export function adminView(data,error) {
       number.format(last.revisar) + ' para revisar na última conferência.</p><p class="meta">Executada em ' +
       esc(dateTime.format(new Date(last.executado_em))) + '</p>' :
       '<p class="meta">A rotina ainda não registrou uma execução.</p>') + '</section></div>' +
-    '<section class="panel admin-section"><h2>Cadastrar usuário</h2><form data-admin-form="invite" class="invite-form">' +
+    '<section class="panel admin-section"><h2>Cadastrar usuário</h2>' +
+    (data.invite?.enabled === false ? '<p class="admin-warning">O cadastro depende da chave secreta do Supabase no servidor.</p>' : '') +
+    '<form data-admin-form="invite" class="invite-form">' +
     '<label>E-mail<input name="email" type="email" autocomplete="off" required></label>' +
     '<label>Perfil<select name="perfil">' + options() + '</select></label>' +
-    '<button class="primary" type="submit">Adicionar usuário</button></form>' +
+    '<button class="primary" type="submit"' + (data.invite?.enabled===false?' disabled':'') + '>Adicionar usuário</button></form>' +
     '<div class="role-notes"><p><strong>Operador</strong> atualiza os registros, anexa documentos e registra o envio de lembretes.</p>' +
     '<p><strong>Consulta</strong> visualiza cadastros, documentos e relatórios.</p>' +
     '<p><strong>Administrador</strong> também gerencia a equipe, as importações e os avisos de armazenamento.</p></div></section>' +

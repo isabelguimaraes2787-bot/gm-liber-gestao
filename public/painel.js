@@ -1,7 +1,7 @@
 import {cloud} from './cloud.js';
 import {calculateReminders,reminderDay,validPhone} from './lembretes.mjs';
 import {adminView,profileLabel,saveAdminForm} from './admin.mjs';
-import {bindPasswordForms} from './conta.mjs';
+import {bindPasswordForms,bindAccountDialog} from './conta.mjs';
 const byId = id => document.getElementById(id);
 function initialSolar() { return {clients:[],months:{},meterPeriods:{}}; }
 const seedVehicles = [];
@@ -1176,6 +1176,13 @@ function render() {
   byId('add').textContent = label;
   byId('add').hidden = !canEdit() || !label || view==='rentals' && rentalSection!=='properties';
   byId('adminNav').hidden = !isAdmin();
+  const mobile = byId('mobileView');
+  if (!mobile.options.length) {
+    for (const button of document.querySelectorAll('[data-view]:not([hidden])')) {
+      mobile.add(new Option(button.textContent,button.dataset.view));
+    }
+  }
+  mobile.value = view;
   byId('adminTools').hidden = !isAdmin() || view !== 'admin';
   byId('legacySetup').hidden = !isAdmin() || !access.importacao_inicial;
   document.querySelectorAll('[data-view]').forEach(button=>button.setAttribute('aria-current',String(button.dataset.view===view)));
@@ -1282,8 +1289,7 @@ byId('vehicleAlerts').onclick = async event => {
   byId('title').setAttribute('tabindex','-1');
   byId('title').focus();
 };
-document.querySelector('nav').onclick = async event => {
-  const next = event.target.dataset.view;
+async function navigateTo(next) {
   if (next && next!==view && (view!=='solar'||await preserveSolarDraft())) {
     if (next === 'admin') {
       if (!isAdmin()) return;
@@ -1302,6 +1308,11 @@ document.querySelector('nav').onclick = async event => {
     }
     view=next;render();
   }
+}
+document.querySelector('nav').onclick = event => navigateTo(event.target.dataset.view);
+byId('mobileView').onchange = async event => {
+  await navigateTo(event.target.value);
+  event.target.value = view;
 };
 byId('content').onclick = async event => {
   const button = event.target.closest('[data-action]');
@@ -2030,7 +2041,8 @@ themeControl.onchange = () => {
 async function refreshAdministration() {
   if (!isAdmin()) return;
   try {
-    adminData = await cloud.loadAdmin();
+    const [data, invite] = await Promise.all([cloud.loadAdmin(),cloud.inviteStatus().catch(() => null)]);
+    adminData = {...data,invite};
     adminError = '';
   } catch(error) {
     adminData = null;
@@ -2044,6 +2056,7 @@ async function startPanel() {
   const form = byId('loginForm');
   const feedback = byId('loginFeedback');
   const passwordForms = bindPasswordForms(cloud, () => form.reset());
+  bindAccountDialog(cloud);
 
   async function openPanel() {
     access = await cloud.context();
