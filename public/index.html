@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GM Liber Gestão</title>
+<link rel="stylesheet" href="/painel.css">
+</head>
+<body>
+<main id="login" class="login-shell"><section class="login-card"><div class="login-brand"><img src="/marca.png" alt="" width="50" height="50"><span>GM Liber</span></div><h1>Gestão de imóveis</h1><form id="loginForm" hidden><label>E-mail<input type="email" name="email" autocomplete="username" required></label><label>Senha<input type="password" name="password" autocomplete="current-password" required></label><button class="primary" type="submit">Entrar</button></form><p id="loginFeedback" class="muted" role="status">Conectando ao painel…</p></section></main>
+<div id="app" hidden>
+<header>
+<div class="christmas-lights">
+  <div class="christmas-lights-cord" aria-hidden="true">
+    <span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span><span class="christmas-bulb"></span>
+  </div>
+  <button id="christmasLightsToggle" class="christmas-lights-toggle" type="button" aria-pressed="false">Pausar luzes</button>
+</div>
+<nav aria-label="Navegação principal"><div class="brand"><img id="brandLogo" src="/marca.png" alt=""><span>GM Liber Gestão</span></div><div class="tabs"><button data-view="tasks">Tarefas</button><button data-view="agenda">Agenda</button><button data-view="rentals">Aluguéis</button><button data-view="reminders">Lembretes</button><button data-view="iptu">IPTU Guilherme</button><button data-view="iptuCompany">IPTU GM LIBER</button><button data-view="solar">Energia solar</button><button data-view="vehicles">Veículos</button><button data-view="vehicleQueries">Consultas de veículos</button></div><label class="theme-control" for="themeChoice">Tema
+<select id="themeChoice"><option value="imobiliaria">Imobiliária</option><option value="natal">Natal</option></select></label></nav></header>
+<main>
+<div id="vehicleAlerts" class="vehicle-alerts" hidden></div>
+<div class="hero"><div><h1 id="title"></h1><p id="subtitle" class="muted"></p></div><button id="add" class="primary"></button></div>
+<div id="content"></div>
+<footer class="foot"><p class="muted small">Dados do painel privado.</p><button id="export" class="small">Baixar backup</button><button id="import" class="small">Restaurar backup</button><button id="importLegacy" class="small">Importar HTML original</button><input id="legacyFile" type="file" accept=".html,text/html" hidden><button id="logout" class="small">Sair</button><input id="backup" type="file" accept=".json,application/json" hidden></footer>
+<p id="notice" role="status"></p>
+</main>
+<dialog id="paymentEditor" aria-labelledby="paymentTitle">
+<form id="paymentForm">
+<h2 id="paymentTitle">Registrar pagamento</h2>
+<p id="paymentContext" class="muted"></p>
+<div class="payment-fields">
+<label>Valor recebido (R$)<input name="amount" type="number" min="0.01" max="999999999" step="0.01" required></label>
+<label>Data do pagamento<input name="date" type="date" min="1900-01-01" required></label>
+<label>Conta de destino / observação<textarea name="paymentNote" maxlength="240" rows="3" placeholder="Ex.: PIX na conta Sicredi da GM Liber"></textarea></label>
+</div>
+<p id="paymentError" class="small" role="status"></p>
+<div class="actions"><button type="button" id="undoPayment" hidden>Remover baixa</button><button type="button" id="cancelPayment">Cancelar</button><button class="primary">Salvar pagamento</button></div>
+</form>
+</dialog>
+<dialog id="iptuDialog" aria-labelledby="iptuTitle">
+<div class="panel-head"><h2 id="iptuTitle"></h2><div class="actions">
+<button type="button" id="iptuDownload">Baixar PDF original</button><button type="button" id="iptuClose">Fechar</button>
+</div></div>
+<form id="iptuDetailsForm">
+  <label for="iptuAlias">Apelido do imóvel
+    <input id="iptuAlias" type="text" maxlength="100" aria-describedby="iptuDetailsStatus">
+  </label>
+  <label for="iptuMatricula">Número da matrícula
+    <input id="iptuMatricula" type="text" maxlength="100" aria-describedby="iptuDetailsStatus">
+  </label>
+  <button type="submit">Salvar dados</button>
+  <p id="iptuDetailsStatus" class="meta" role="status"></p>
+</form>
+<pre id="iptuText" tabindex="0" aria-label="Texto completo do cadastro"></pre>
+</dialog>
+<dialog id="propertySheet" aria-labelledby="propertyTitle">
+<div class="panel-head"><h2 id="propertyTitle"></h2><button id="propertyClose" type="button">Fechar</button></div>
+<nav id="propertyTabs" class="actions" aria-label="Ficha do imóvel">
+<button type="button" data-section="info">Dados do imóvel</button>
+<button type="button" data-section="contract">Contrato PDF</button>
+<button type="button" data-section="photos">Fotos do laudo</button>
+</nav>
+<section id="propertySheetContent"></section>
+</dialog>
+<dialog id="editor"><form id="form"><h2 id="formTitle"></h2><div id="fields" style="display:grid;gap:12px"></div><div class="actions"><button type="button" id="cancel">Cancelar</button><button class="primary">Salvar</button></div></form></dialog>
+<section id="receipt" aria-label="Recibo de aluguel"></section>
+<div id="solarIndividualPrint"></div>
+</div>
+<script type="module" src="/painel.js"></script>
+</body>
+</html>

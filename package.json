@@ -1,0 +1,12 @@
+{
+  "name": "gm-liber-gestao",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env scripts/serve.cjs",
+    "check": "node --check public/cloud.js && node --check public/painel.js && node --check api/config.js && node --check scripts/serve.cjs"
+  }
+}

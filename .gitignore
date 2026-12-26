@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.vercel/
+node_modules/
+private/
+*.pdf
+*Backup*.json
+Painel_GM_Liber*.html
+.DS_Store
