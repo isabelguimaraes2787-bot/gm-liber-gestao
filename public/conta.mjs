@@ -1,0 +1,61 @@
+export function bindPasswordForms(cloud, onPasswordUpdated) {
+  const loginForm = document.getElementById('loginForm');
+  const recoveryForm = document.getElementById('recoverForm');
+  const passwordForm = document.getElementById('newPasswordForm');
+  const notice = document.getElementById('loginFeedback');
+  const show = form => {
+    for (const item of [loginForm,recoveryForm,passwordForm]) item.hidden = item !== form;
+  };
+
+  document.getElementById('recoverOpen').onclick = () => {
+    recoveryForm.elements.email.value = loginForm.elements.email.value;
+    notice.textContent = '';
+    show(recoveryForm);
+    recoveryForm.elements.email.focus();
+  };
+  for (const button of document.querySelectorAll('[data-return-login]')) button.onclick = () => {
+    cloud.discardPasswordLink();
+    show(loginForm);
+    notice.textContent = '';
+    loginForm.elements.email.focus();
+  };
+  recoveryForm.onsubmit = async event => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      await cloud.requestPassword(recoveryForm.elements.email.value.trim());
+      notice.textContent = 'Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.';
+    } catch {
+      notice.textContent = 'Não foi possível solicitar a recuperação agora. Tente novamente mais tarde.';
+    } finally { button.disabled = false; }
+  };
+  passwordForm.onsubmit = async event => {
+    event.preventDefault();
+    const {password, confirmation} = passwordForm.elements;
+    if (password.value !== confirmation.value) {
+      notice.textContent = 'As senhas precisam ser iguais.';
+      confirmation.focus();
+      return;
+    }
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      await cloud.updatePassword(password.value);
+      passwordForm.reset();
+      show(loginForm);
+      notice.textContent = 'Senha salva. Entre com a nova senha.';
+      onPasswordUpdated();
+    } catch(error) {
+      notice.textContent = error.message || 'Não foi possível salvar a senha.';
+    } finally { button.disabled = false; }
+  };
+  return {
+    showLogin: () => show(loginForm),
+    showNewPassword: () => {
+      show(passwordForm);
+      notice.textContent = 'Defina sua nova senha para acessar o painel.';
+      passwordForm.elements.password.focus();
+    }
+  };
+}

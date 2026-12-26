@@ -4,10 +4,12 @@ export const cloud = (() => {
   let config;
   let session;
   let refreshing;
+  let workspace;
+  let passwordLink;
 
   async function responseValue(response) {
     const body = response.status === 204 ? null : await response.json().catch(() => null);
-    if (!response.ok) throw Object.assign(new Error(body?.message || body?.msg || 'Falha na conexão (HTTP ' + response.status + ').'), {status: Number(body?.statusCode) || response.status, code: body?.code || body?.error, retryAfter: Number(response.headers.get('Retry-After')) || 0});
+    if (!response.ok) throw Object.assign(new Error(body?.message || body?.msg || (typeof body?.error === 'string' && body.error) || 'Falha na conexão (HTTP ' + response.status + ').'), {status: Number(body?.statusCode) || response.status, code: body?.code || body?.error, retryAfter: Number(response.headers.get('Retry-After')) || 0});
     return body;
   }
 
@@ -50,6 +52,11 @@ export const cloud = (() => {
 
   async function init() {
     config = await responseValue(await fetch('/api/config', {cache: 'no-store'}));
+    const link = new URLSearchParams(location.hash.slice(1));
+    if (['recovery','invite'].includes(link.get('type')) && link.has('access_token')) {
+      passwordLink = link.get('access_token');
+      history.replaceState(null,'',location.pathname + location.search);
+    }
     try { session = JSON.parse(sessionStorage.getItem(sessionKey)); }
     catch { remember(null); }
     return Boolean(config?.url && config?.key);
@@ -64,17 +71,66 @@ export const cloud = (() => {
     finally { remember(null); location.reload(); }
   }
 
+  async function rpc(name, body = {}) {
+    return responseValue(await request('/rest/v1/rpc/' + name,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+    }));
+  }
+
+  async function context() {
+    const rows = await rpc('contexto_painel');
+    [workspace] = rows ?? [];
+    if (!workspace) throw new Error('Seu acesso ao painel ainda não foi habilitado.');
+    return workspace;
+  }
+
+  function owner() {
+    if (!workspace?.owner_id) throw new Error('O painel ainda não foi carregado.');
+    return encodeURIComponent(workspace.owner_id);
+  }
+
+  async function invite(email,perfil) {
+    const active = await getSession();
+    return responseValue(await fetch('/api/equipe',{
+      method:'POST',headers:{Authorization:'Bearer ' + active.access_token,'Content-Type':'application/json'},
+      body:JSON.stringify({email,perfil}),cache:'no-store'
+    }));
+  }
+
+  async function requestPassword(email) {
+    await auth('recover?redirect_to=' + encodeURIComponent(location.origin + '/'),{email});
+  }
+
+  async function updatePassword(password) {
+    if (!passwordLink) throw new Error('Solicite um novo link para alterar sua senha.');
+    const authorization = {apikey:config.key,Authorization:'Bearer ' + passwordLink};
+    await responseValue(await fetch(config.url + '/auth/v1/user',{
+      method:'PUT',headers:{...authorization,'Content-Type':'application/json'},body:JSON.stringify({password})
+    }));
+    passwordLink = null;
+    remember(null);
+    await fetch(config.url + '/auth/v1/logout?scope=local',{method:'POST',headers:authorization}).catch(()=>{});
+  }
+
   const table = '/rest/v1/painel';
   async function load() {
-    const active = await getSession();
-    const rows = await responseValue(await request(table + '?select=state,revision&owner_id=eq.' + encodeURIComponent(active.user.id)));
+    const rows = await responseValue(await request(table + '?select=state,revision&owner_id=eq.' + owner()));
     if (!rows?.length) throw new Error('Seu acesso ao painel ainda não foi habilitado.');
     return rows[0];
   }
 
-  async function save(state, revision) {
-    const active = await getSession();
-    const route = table + '?select=revision&owner_id=eq.' + encodeURIComponent(active.user.id) + '&revision=eq.' + revision;
+  async function loadReminderRun(day) {
+    const rows = await responseValue(await request('/rest/v1/rotina_lembretes?select=dia,prontos,revisar&dia=eq.' + encodeURIComponent(day)));
+    return rows[0] ?? null;
+  }
+
+  async function save(state, revision, importLegacy = false) {
+    if (importLegacy) {
+      const saved = await rpc('salvar_importacao_inicial',{p_revisao:revision,p_state:state});
+      workspace.importacao_inicial = false;
+      return saved;
+    }
+    const route = table + '?select=revision&owner_id=eq.' + owner() + '&revision=eq.' + revision;
     const rows = await responseValue(await request(route, {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json', Prefer: 'return=representation'},
@@ -85,8 +141,7 @@ export const cloud = (() => {
   }
 
   async function objectRoute(key, operation = '') {
-    const active = await getSession();
-    const name = [active.user.id, ...key.split('/')].map(encodeURIComponent).join('/');
+    const name = [workspace.owner_id, ...key.split('/')].map(encodeURIComponent).join('/');
     return '/storage/v1/object/' + operation + bucket + '/' + name;
   }
 
@@ -126,6 +181,10 @@ export const cloud = (() => {
     await responseValue(await request(await objectRoute(key), {method: 'DELETE'}));
   }
 
-  return {init, hasSession: () => Boolean(session), signIn, signOut, load, save, upload, download, remove};
+  return {init,context,hasSession:()=>Boolean(session),hasPasswordLink:()=>Boolean(passwordLink),
+    discardPasswordLink:()=>{passwordLink=null;},signIn,signOut,requestPassword,updatePassword,
+    load,loadReminderRun,save,upload,download,remove,invite,
+    loadAdmin:()=>rpc('administracao_painel'),setStorageLimit:p_bytes=>rpc('configurar_limite',{p_bytes}),
+    updateMember:(p_user,p_perfil,p_ativo)=>rpc('editar_membro_painel',{p_user,p_perfil,p_ativo})};
 })();
 

@@ -7,6 +7,6 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env scripts/serve.cjs",
-    "check": "node --check public/cloud.js && node --check public/painel.js && node --check api/config.js && node --check scripts/serve.cjs"
+    "check": "node --check public/cloud.js && node --check public/painel.js && node --check api/config.js && node --check scripts/serve.cjs && node --check public/lembretes.mjs && node --check api/rotina-lembretes.js && node --check api/equipe.js && node --check public/admin.mjs && node --check public/conta.mjs"
   }
 }

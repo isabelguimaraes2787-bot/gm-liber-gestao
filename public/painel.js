@@ -1,4 +1,7 @@
 import {cloud} from './cloud.js';
+import {calculateReminders,reminderDay,validPhone} from './lembretes.mjs';
+import {adminView,profileLabel,saveAdminForm} from './admin.mjs';
+import {bindPasswordForms} from './conta.mjs';
 const byId = id => document.getElementById(id);
 function initialSolar() { return {clients:[],months:{},meterPeriods:{}}; }
 const seedVehicles = [];
@@ -157,6 +160,13 @@ function validate(data) {
 }
 let state;
 let revision;
+let reminderRun = null;
+let access;
+let adminData;
+let adminError = '';
+const isAdmin = () => access?.perfil === 'admin';
+const canEdit = () => isAdmin() || access?.perfil === 'operador';
+const writeActions = new Set(['add-task','edit-task','edit-vehicle','edit-rental','occupy-rental','toggle','pay','rent-origin-pay','open-reminder','mark-reminder']);
 let saving = false;
 const currentPeriod = () => dayKey().slice(0,7);
 
@@ -180,48 +190,22 @@ function updateLedger(data) {
   return {...data, ledger:{...data.ledger, [period]:[...rows, ...additions]}};
 }
 
-function validPhone(value) {
-  return /^[1-9]\d{9,14}$/.test(value);
-}
-
 function reminderOptions() {
-  const today = dayKey();
-  const after = new Date(today + 'T12:00:00Z');
-  after.setUTCDate(after.getUTCDate() + 3);
-  const dates = [today, after.toISOString().slice(0,10)];
-  const rows = [];
-  for (const date of dates) {
-    const period = date.slice(0,7);
-    const [year, month] = period.split('-').map(Number);
-    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const charges = new Map((state.ledger[period] ?? []).map(row => [row.id, row]));
-    for (const rental of state.rentals) {
-      if (rental.status !== 'occupied' || !rental.due) continue;
-      const charge = charges.get(rental.id) ?? rental;
-      if (!charge.due) continue;
-      const due = period + '-' + String(Math.min(Number(charge.due), lastDay)).padStart(2,'0');
-      if (date !== due || rental.paid === period && !charges.has(rental.id)) continue;
-      const cents = Math.round(Number(charge.amount) * 100);
-      const paidCents = Math.round(Number(charge.paymentAmount || 0) * 100);
-      if (charge.received && (!charge.paymentAmount || paidCents >= cents)) continue;
-      const balance = (cents - paidCents) / 100;
-      const key = period + ':' + rental.id + ':' + (date === today ? 'hoje' : 'antes');
-      const sent = Boolean(state.reminderLog[key]);
-      const ready = Boolean(rental.tenant.trim() && charge.tenant === rental.tenant &&
-        validPhone(rental.whatsapp) && rental.reminderAllowed && balance > 0);
-      const text = 'Olá, ' + rental.tenant + '! Aqui é da GM Liber. Lembramos que o aluguel de ' +
-        charge.name + ' referente a ' + period.split('-').reverse().join('/') + ' vence em ' +
-        dateLabel(due) + '. Saldo: ' + money(balance) + '. Obrigado!';
-      rows.push({rental, due, balance, key, sent, ready, text});
-    }
-  }
-  return rows;
+  return calculateReminders(state).map(row => {
+    const {rental,charge,period,due,balance} = row;
+    const text = 'Olá, ' + rental.tenant + '! Aqui é da GM Liber. Lembramos que o aluguel de ' +
+      charge.name + ' referente a ' + period.split('-').reverse().join('/') + ' vence em ' +
+      dateLabel(due) + '. Saldo: ' + money(balance) + '. Obrigado!';
+    return {...row,text};
+  });
 }
 
 function remindersView() {
   const rows = reminderOptions();
-  if (!rows.length) return '<section class="panel">' + emptyMessage('Nenhum lembrete previsto para hoje.') + '</section>';
-  return '<div class="reminder-grid">' + rows.map(({rental,due,balance,key,sent,ready,text}) =>
+  const run = reminderRun?.dia === reminderDay() ? '<p class="meta" role="status">Rotina diária concluída · ' +
+    Number(reminderRun.prontos) + ' pronto(s), ' + Number(reminderRun.revisar) + ' para revisar na hora da conferência.</p>' : '';
+  if (!rows.length) return run + '<section class="panel">' + emptyMessage('Nenhum lembrete previsto para hoje.') + '</section>';
+  return run + '<div class="reminder-grid">' + rows.map(({rental,due,balance,key,sent,ready,text}) =>
     '<article class="panel reminder"><h2>' + escape(rental.name) +
     '</h2><p>' + escape(rental.tenant || 'Inquilino a confirmar') + ' · ' + dateLabel(due) +
     (balance > 0 ? ' · ' + money(balance) : '') + '</p>' +
@@ -241,6 +225,7 @@ let solarMode = 'meter';
 let view = 'agenda', selectedDay = dayKey(), month = new Date(selectedDay+'T12:00:00');
 let editing = null, editorType = 'tasks';
 const views = {
+  admin:['Administração','Gerencie a equipe, os avisos do serviço e os dados do painel.',''],
   reminders:['Lembretes de hoje','Confira os avisos de aluguel antes de abrir o WhatsApp.',''],
   tasks:['Minhas tarefas','Organize o que precisa fazer por prioridade.','+ Nova tarefa'],
   agenda:['Minha agenda','Selecione um dia para ver ou adicionar tarefas.','+ Agendar tarefa'],
@@ -252,14 +237,14 @@ const views = {
   vehicles:['Veículos','Controle o vencimento dos documentos por placa.','+ Novo veículo']
 };
 
-async function save(next, restore = false, refresh = true) {
-  if (saving) return false;
+async function save(next, restore = false, refresh = true, importLegacy = false) {
+  if (!canEdit() || saving) return false;
   saving = true;
   const feedback = byId('notice');
   feedback.textContent = 'Salvando…';
   try {
     next = updateLedger(withoutLegacySeeds(next));
-    revision = await cloud.save(next, revision);
+    revision = await cloud.save(next, revision, importLegacy);
     state = next;
     feedback.textContent = '';
     if (refresh) render();
@@ -1139,7 +1124,10 @@ function openIptuRecord(record) {
     ['iptuAliases', byId('iptuAlias')],
     ['iptuMatriculas', byId('iptuMatricula')]
   ];
-  for (const [key, input] of fields) input.value = state[key][record.registration] || '';
+  for (const [key,input] of fields) {
+    input.value = state[key][record.registration] || '';
+    input.readOnly = !canEdit();
+  }
   const feedback = byId('iptuDetailsStatus');
   feedback.textContent = '';
   byId('iptuDetailsForm').onsubmit = async event => {
@@ -1186,9 +1174,18 @@ function render() {
   byId('title').textContent = title;
   byId('subtitle').textContent = subtitle;
   byId('add').textContent = label;
-  byId('add').hidden = !label || view==='rentals' && rentalSection!=='properties';
+  byId('add').hidden = !canEdit() || !label || view==='rentals' && rentalSection!=='properties';
+  byId('adminNav').hidden = !isAdmin();
+  byId('adminTools').hidden = !isAdmin() || view !== 'admin';
+  byId('legacySetup').hidden = !isAdmin() || !access.importacao_inicial;
   document.querySelectorAll('[data-view]').forEach(button=>button.setAttribute('aria-current',String(button.dataset.view===view)));
-  byId('content').innerHTML = {tasks:tasksView,agenda:agendaView,rentals:rentalsView,iptu:iptuView,iptuCompany:iptuView,solar:solarView,vehicles:vehiclesView,vehicleQueries:vehicleQueriesView,reminders:remindersView}[view]();
+  byId('content').innerHTML = {tasks:tasksView,agenda:agendaView,rentals:rentalsView,iptu:iptuView,iptuCompany:iptuView,solar:solarView,vehicles:vehiclesView,vehicleQueries:vehicleQueriesView,reminders:remindersView,admin:()=>adminView(adminData,adminError)}[view]();
+  if (!canEdit() && view === 'solar') {
+    for (const input of byId('content').querySelectorAll('#solarEntries input, [data-meter-client] input')) input.readOnly = true;
+  }
+  if (!canEdit() && view === 'vehicles') {
+    for (const input of byId('content').querySelectorAll('[data-vehicle-paid]')) input.disabled = true;
+  }
   refreshVehicleAlerts();
   if (previewUrl) {
     URL.revokeObjectURL(previewUrl);
@@ -1204,6 +1201,7 @@ function render() {
 const field = (label,name,type,value,attributes='') => '<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+escape(value)+'" '+attributes+'></label>';
 const options = (label,name,values,selected) => '<label>'+label+'<select name="'+name+'">'+values.map(([value,text])=>'<option value="'+value+'"'+(selected===value?' selected':'')+'>'+text+'</option>').join('')+'</select></label>';
 function openEditor(type,id='',priority='normal',startRental=false) {
+  if (!canEdit()) return;
   editorType = type;
   editing = state[type].find(row=>row.id===id) || null;
   const row = editing || {};
@@ -1287,11 +1285,20 @@ byId('vehicleAlerts').onclick = async event => {
 document.querySelector('nav').onclick = async event => {
   const next = event.target.dataset.view;
   if (next && next!==view && (view!=='solar'||await preserveSolarDraft())) {
+    if (next === 'admin') {
+      if (!isAdmin()) return;
+      view = next;
+      render();
+      await refreshAdministration();
+      return;
+    }
     if (next === 'reminders' && !saving) {
+      const run = isAdmin() ? cloud.loadReminderRun(reminderDay()).catch(() => null) : Promise.resolve(null);
       try {
         const latest = await cloud.load();
         if (!saving && latest.revision > revision) { state = updateLedger(validate(latest.state)); revision = latest.revision; }
       } catch (error) { byId('notice').textContent = error.message; }
+      reminderRun = await run;
     }
     view=next;render();
   }
@@ -1300,6 +1307,8 @@ byId('content').onclick = async event => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const {action:kind,id} = button.dataset;
+  if (!canEdit() && writeActions.has(kind)) return;
+  if (kind === 'reload-admin') { if (isAdmin()) await refreshAdministration(); return; }
   if (kind === 'open-reminder' || kind === 'mark-reminder') {
     if (saving) return;
     if (kind === 'open-reminder') {
@@ -1390,6 +1399,7 @@ function printReceipt(period,id) {
 }
 let paymentTarget = null;
 function openPayment(period,id) {
+  if (!canEdit()) return;
   const row = updateLedger(state).ledger[period]?.find(entry=>entry.id===id);
   if (!row) return;
   paymentTarget = {period,id};
@@ -1457,6 +1467,19 @@ byId('content').oninput = event => {
 };
 byId('content').onsubmit = async event => {
   const form = event.target;
+  if (form.dataset.adminForm) {
+    event.preventDefault();
+    if (!isAdmin()) return;
+    const button = event.submitter;
+    button.disabled = true;
+    try {
+      const message = await saveAdminForm(cloud,form);
+      await refreshAdministration();
+      byId('notice').textContent = message;
+    } catch(error) { byId('notice').textContent = error.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   if (form.id==='vehicleQueryForm') {
     event.preventDefault();
     const filters = Object.fromEntries(new FormData(form));
@@ -1538,6 +1561,7 @@ function solarDraftChanged(form) {
   return Array.from(form.elements).some(input=>['number','date','text'].includes(input.type) && input.value!==input.defaultValue);
 }
 async function preserveSolarDraft() {
+  if (!canEdit()) return true;
   const forms = solarMode==='monthly'?[byId('solarEntries')]:
     Array.from(byId('content').querySelectorAll('[data-meter-client]'));
   return !forms.some(solarDraftChanged) ||
@@ -1661,6 +1685,7 @@ byId('content').onchange = async event => {
   }
 };
 byId('export').onclick = async () => {
+  if (!isAdmin()) return;
   const snapshot = state;
   let propertyFiles;
   try {
@@ -1687,11 +1712,11 @@ byId('export').onclick = async () => {
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
-byId('import').onclick = () => byId('backup').click();
+byId('import').onclick = () => { if (isAdmin()) byId('backup').click(); };
 byId('backup').onchange = async event => {
   const file = event.target.files[0];
   event.target.value='';
-  if (!file) return;
+  if (!file || !isAdmin()) return;
   try {
     if (saving) return;
     const baseRevision = revision;
@@ -1808,7 +1833,7 @@ byId('propertySheetContent').onclick = async event => {
     return;
   }
   const id = event.target.dataset.removePropertyFile;
-  if (!id||!confirm('Remover este anexo do imóvel?')) return;
+  if (!isAdmin() || !id || !confirm('Remover este anexo do imóvel?')) return;
   const version = propertyRenderVersion;
   try {
     const key = state.propertyFileScope+'/'+displayedProperty;
@@ -1824,6 +1849,7 @@ byId('propertySheetContent').onclick = async event => {
 byId('propertySheetContent').onsubmit = async event => {
   if (event.target.id!=='propertyUpload') return;
   event.preventDefault();
+  if (!canEdit()) return;
   const kind = displayedSection;
   const files = [...event.target.elements.files.files];
   const feedback = byId('propertyFileFeedback');
@@ -1934,11 +1960,11 @@ function legacyHtmlData(html, name) {
   return value.startsWith('JSON.parse(') ? JSON.parse(JSON.parse(value.slice(11,-1))) : JSON.parse(value);
 }
 
-byId('importLegacy').onclick = () => byId('legacyFile').click();
+byId('importLegacy').onclick = () => { if (isAdmin() && access.importacao_inicial) byId('legacyFile').click(); };
 byId('legacyFile').onchange = async event => {
   const file = event.target.files[0];
   event.target.value = '';
-  if (!file || saving) return;
+  if (!file || saving || !isAdmin() || !access.importacao_inicial) return;
   const baseRevision = revision;
   const startingState = state;
   byId('notice').textContent = 'Conferindo o HTML original…';
@@ -1946,7 +1972,7 @@ byId('legacyFile').onchange = async event => {
     const html = await file.text();
     const datasets = {iptu:legacyHtmlData(html,'iptuRecords'),iptuCompany:legacyHtmlData(html,'companyIptuRecords')};
     const hasRecords = startingState.tasks.length || startingState.rentals.length || startingState.vehicles.length ||
-      startingState.solar.clients.length || Object.keys(startingState.ledger).length;
+      startingState.solar.clients.length || Object.values(startingState.ledger).some(rows=>rows.length);
     const next = hasRecords ? {...startingState,iptuDocuments:{}} : validate(legacyHtmlData(html,'initialBackup'));
     if (!confirm('Importar ' + (datasets.iptu.length + datasets.iptuCompany.length) +
         ' PDFs de IPTU' + (hasRecords ? ' e atualizar o catálogo de IPTU existente' : ' e os cadastros iniciais do HTML') + '?')) {
@@ -1968,7 +1994,10 @@ byId('legacyFile').onchange = async event => {
       await restorePropertyFiles(next,data.propertyFiles ?? []);
     }
     if (revision !== baseRevision) throw new Error('O painel mudou durante a importação. Tente novamente.');
-    if (await save(next,true)) byId('notice').textContent = 'HTML importado.';
+    if (await save(next,true,true,true)) {
+      byId('notice').textContent = 'HTML importado.';
+      if (view === 'admin') await refreshAdministration();
+    }
   } catch (error) { byId('notice').textContent = error.message || 'Falha ao importar o HTML.'; }
 };
 
@@ -1998,17 +2027,33 @@ themeControl.onchange = () => {
   }
 };
 
+async function refreshAdministration() {
+  if (!isAdmin()) return;
+  try {
+    adminData = await cloud.loadAdmin();
+    adminError = '';
+  } catch(error) {
+    adminData = null;
+    adminError = error.message;
+  }
+  if (view === 'admin') render();
+}
+
 async function startPanel() {
   const login = byId('login');
   const form = byId('loginForm');
   const feedback = byId('loginFeedback');
+  const passwordForms = bindPasswordForms(cloud, () => form.reset());
 
   async function openPanel() {
+    access = await cloud.context();
     const row = await cloud.load();
     state = updateLedger(validate(row.state));
     revision = row.revision;
     login.hidden = true;
     byId('app').hidden = false;
+    byId('app').dataset.profile = access.perfil;
+    byId('profileLabel').textContent = profileLabel(access.perfil);
     render();
   }
 
@@ -2017,7 +2062,8 @@ async function startPanel() {
       feedback.textContent = 'O painel aguarda a configuração do Supabase.';
       return;
     }
-    form.hidden = false;
+    if (cloud.hasPasswordLink()) { passwordForms.showNewPassword(); return; }
+    passwordForms.showLogin();
     if (cloud.hasSession()) await openPanel();
     feedback.textContent = '';
   } catch (error) {

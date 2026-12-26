@@ -224,4 +224,60 @@ header{background:#092142}.tabs button[aria-current=true]{background:#254569}.br
 .reminder h2{font-size:1.12rem}
 .reminder-preview{padding:12px;border:1px solid var(--line);border-radius:10px;white-space:pre-wrap}
 
-
+/* Estrutura do painel da equipe */
+:root{--paper:#f5f7f4;--ink:#18302a;--line:#dbe7df;--green:#17654c;--muted:#536b60}
+.text-button{border:0;background:transparent;color:var(--green);text-decoration:underline;text-underline-offset:3px}
+#loginFeedback:empty,#notice:empty{display:none}
+#loginFeedback{margin-top:16px}
+.login-shell{background:radial-gradient(ellipse at 15% 5%,#dcece0,transparent 55%),var(--paper)}
+.login-card{border-radius:26px;box-shadow:0 24px 65px #172e1f1c}
+#app .hero{padding:18px 0 16px;border-bottom:1px solid var(--line);margin-bottom:22px}
+#app .hero h1{font-size:clamp(1.85rem,3.4vw,2.7rem);letter-spacing:-.045em;line-height:1.08}
+#app .hero p{margin-top:8px}
+#app .panel,#app .stat{box-shadow:0 1px 2px #15392b08}
+#app .panel{border-radius:15px}
+#notice{padding:11px 14px;margin:0 0 14px;border-radius:10px;background:#e9f3ed;color:#264e3d;overflow-wrap:anywhere}
+.account-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#profileLabel{font-size:.84rem;color:#dbede2}
+#adminNav{border-top:1px solid #69988766;margin-top:5px}
+#adminTools{display:grid;gap:13px;margin-top:16px}
+#legacySetup{display:grid;justify-items:start;gap:8px}
+.admin-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+.admin-section+ .admin-section,.admin-overview+ .admin-section{margin-top:14px}
+.admin-section h2{margin-bottom:9px}
+.admin-section form{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-top:10px}
+.admin-section .meta{margin-bottom:4px}
+.admin-section progress{width:min(100%,420px);accent-color:var(--green);margin-top:10px}
+.admin-metric{font-size:1.6rem;letter-spacing:-.04em;font-weight:760}
+.admin-warning{margin-block:8px;padding:9px 11px;background:#fff1d9;border-radius:8px;color:#734110}
+.role-notes{display:grid;gap:6px;margin-top:14px;font-size:.9rem;color:var(--muted)}
+.member-list{list-style:none;padding:0;margin:0}
+.member-list li{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.member-list li>span{display:block;margin-top:4px}
+.member-list form{margin-top:0}
+.member-list form>strong{flex:1;align-self:center;min-width:13ch}
+#app:not([data-profile="admin"]) [data-remove-property-file]{display:none}
+#app[data-profile="leitura"] :is([data-action="add-task"],[data-action="edit-task"],[data-action="edit-vehicle"],[data-action="edit-rental"],[data-action="occupy-rental"],[data-action="toggle"],[data-action="pay"],[data-action="rent-origin-pay"],[data-action="open-reminder"],[data-action="mark-reminder"],#editFromProperty,#propertyUpload,#solarClient,#solarEntries button:not([type="button"]),[data-meter-client] button[type="submit"],#iptuDetailsForm button[type="submit"]){display:none!important}
+@media screen and (min-width:1050px){
+  #app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh;align-items:start}
+  #app>header{position:sticky;top:0;height:100vh;overflow:auto;background:#113a30}
+  #app>header nav{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:start;padding:25px 15px;gap:18px;min-height:100%}
+  #app>header .brand{font-size:1.01rem;padding:0 5px}
+  #app>header .brand img{width:44px;height:44px;object-fit:contain}
+  #app>header .tabs{flex-direction:column;align-items:stretch;gap:4px}
+  #app>header .tabs button{text-align:left;font-size:.91rem;padding:10px 12px}
+  #app>header .tabs button[aria-current="true"]{background:#326351;box-shadow:inset 3px 0 #add7b7}
+  #app>header .account-tools{margin-top:auto;padding:14px 5px 0;border-top:1px solid #69988766}
+  #app>main{width:100%;max-width:1450px;min-width:0;padding:25px clamp(24px,3vw,46px) 36px}
+  #app>dialog,#app>#receipt,#app>#solarIndividualPrint{grid-column:2}
+}
+@media screen and (max-width:1049px){
+  #app>header nav{align-items:center}
+  #app>header .tabs{order:3;flex-basis:100%;flex-wrap:nowrap;overflow:auto;padding-bottom:5px}
+  #app>header .tabs button{white-space:nowrap}
+  #adminNav{margin:0;border-top:0}
+}
+@media screen and (max-width:620px){
+  .admin-overview{grid-template-columns:1fr}
+  .admin-section form>label{flex:1 1 135px}
+}
