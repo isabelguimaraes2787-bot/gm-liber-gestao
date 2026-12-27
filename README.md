@@ -136,5 +136,5 @@ Na edição do imóvel, informe o telefone com código do país e confirme a aut
 - api/config.js publica exclusivamente a URL e a chave pública de conexão.
 - supabase/migrations/ cria o estado do painel no PostgreSQL e as regras de acesso ao banco e ao bucket.
 
-Tarefas e Agenda usam a tabela PostgreSQL `tarefas`, com revisão por tarefa. Os demais módulos mantêm o formato dos cadastros legados no registro PostgreSQL da equipe. As baixas ficam vinculadas ao mês de referência. O painel cria registros do mês corrente conforme ele é usado. Meses ausentes do backup não são preenchidos retroativamente.
+Tarefas e Agenda usam a tabela PostgreSQL `tarefas`, com revisão por tarefa. A migração [de cadastros por módulo](supabase/migrations/20261227204439_cadastros_por_modulo.sql) organiza imóveis, financeiro, IPTU, anexos, energia solar, veículos e lembretes no esquema privado `equipe`. A interface monta a leitura a partir dessas tabelas. As gravações dos módulos compartilham uma transação com a revisão geral do painel. As baixas ficam vinculadas ao mês de referência.
 

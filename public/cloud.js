@@ -145,7 +145,7 @@ export const cloud = (() => {
   const table = '/rest/v1/painel';
   let legacyTasks = [];
   async function load() {
-    const rows = await responseValue(await request(table + '?select=state,revision&owner_id=eq.' + owner()));
+    const rows = await rpc('carregar_painel');
     if (!rows?.length) throw new Error('Seu acesso ao painel ainda não foi habilitado.');
     legacyTasks = rows[0].state.tasks ?? [];
     return rows[0];
