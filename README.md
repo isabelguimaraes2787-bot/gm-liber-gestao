@@ -124,6 +124,8 @@ O link de convite e a opção **Esqueci minha senha** abrem a tela para definir 
 
 A recuperação lê o arquivo no navegador e envia os documentos ao bucket privado. O banco registra o lote e grava os dados recuperados na mesma transação. Reexecutar o lote preserva os IDs existentes e reutiliza arquivos já enviados. Se a transferência parar antes da gravação, as referências anteriores continuam válidas.
 
+Em **IPTU Guilherme** e **IPTU GM LIBER**, o administrador pode cadastrar um registro fiscal com PDF e editar os dados ou substituir o documento de um cadastro existente.
+
 ## Lembretes
 
 Na edição do imóvel, informe o telefone com código do país e confirme a autorização do cliente. A tela **Lembretes** considera o dia do vencimento e três dias antes, pelo horário do Pará. Para cada aviso, use **Abrir no WhatsApp** e marque como enviado após concluir. A baixa integral interrompe o aviso dessa cobrança. Dados incompletos pedem revisão. O painel guarda o registro manual do envio, sem confirmação de entrega do WhatsApp.

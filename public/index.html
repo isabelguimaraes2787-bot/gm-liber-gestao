@@ -92,7 +92,7 @@
 </dialog>
 <dialog id="iptuDialog" aria-labelledby="iptuTitle">
 <div class="panel-head"><h2 id="iptuTitle"></h2><div class="actions">
-<button type="button" id="iptuDownload">Baixar PDF original</button><button type="button" id="iptuClose">Fechar</button>
+<button type="button" id="iptuDownload">Baixar PDF original</button><button type="button" id="iptuEdit" hidden>Editar cadastro fiscal</button><button type="button" id="iptuClose">Fechar</button>
 </div></div>
 <form id="iptuDetailsForm">
   <label for="iptuAlias">Apelido do imóvel
@@ -105,6 +105,17 @@
   <p id="iptuDetailsStatus" class="meta" role="status"></p>
 </form>
 <pre id="iptuText" tabindex="0" aria-label="Texto completo do cadastro"></pre>
+</dialog>
+<dialog id="iptuEditor" aria-labelledby="iptuEditorTitle">
+  <form id="iptuEditorForm">
+    <h2 id="iptuEditorTitle"></h2>
+    <div id="iptuEditorFields"></div>
+    <div class="actions">
+      <button type="button" id="iptuEditorCancel">Cancelar</button>
+      <button class="primary" type="submit">Salvar cadastro</button>
+    </div>
+    <p id="iptuEditorStatus" role="status"></p>
+  </form>
 </dialog>
 <dialog id="propertySheet" aria-labelledby="propertyTitle">
 <div class="panel-head"><h2 id="propertyTitle"></h2><button id="propertyClose" type="button">Fechar</button></div>

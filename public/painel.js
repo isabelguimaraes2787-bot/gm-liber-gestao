@@ -231,8 +231,8 @@ const views = {
   reminders:['Lembretes de hoje','Confira os avisos de aluguel antes de abrir o WhatsApp.',''],
   tasks:['Minhas tarefas','Organize o que precisa fazer por prioridade.','+ Nova tarefa'],
   agenda:['Minha agenda','Selecione um dia para ver ou adicionar tarefas.','+ Agendar tarefa'],
-  iptu:['IPTU Guilherme','Cadastros Imobiliários Fiscais de Redenção–PA.',''],
-  iptuCompany:['IPTU GM LIBER','Cadastros Imobiliários Fiscais de Redenção–PA.',''],
+  iptu:['IPTU Guilherme','Cadastros Imobiliários Fiscais de Redenção–PA.','+ Novo cadastro de IPTU'],
+  iptuCompany:['IPTU GM LIBER','Cadastros Imobiliários Fiscais de Redenção–PA.','+ Novo cadastro de IPTU'],
   rentals:['Aluguéis','Consulte os imóveis, os recebimentos e o fechamento.','+ Novo imóvel'],
   solar:['Controle de energia solar','Registre o período de uso, o consumo e o valor de cada inquilino.',''],
   vehicleQueries:['Consultas de veículos','Filtre os cadastros e imprima os resultados.',''],
@@ -1111,7 +1111,8 @@ function iptuResults() {
     const compactMatricula = matricula.replace(/[.\s-]/g,'');
     const compactQuery = iptuQuery.trim().replace(/[.\s-]/g,'');
     if (/^\d+$/.test(compactQuery) && compactMatricula===compactQuery) return true;
-    const searchable = alias+' '+normalizeSearch([matricula,record.text,record.registration.replace(/\./g,'')].join(' '));
+    const searchable = alias+' '+normalizeSearch([matricula,record.cif,record.street,record.neighborhood,
+      record.lot,record.text,record.registration,record.registration.replace(/\./g,'')].join(' '));
     return terms.every(term=>searchable.includes(term));
   });
   const rows = records.map(record=>{
@@ -1173,8 +1174,85 @@ function openIptuRecord(record) {
   };
   byId('iptuText').textContent = record.text;
   byId('iptuDownload').onclick = () => downloadIptu(record);
+  byId('iptuEdit').hidden = !isAdmin();
+  byId('iptuEdit').onclick = () => {
+    byId('iptuDialog').close();
+    openIptuEditor(view,record);
+  };
   byId('iptuDialog').showModal();
 }
+
+function openIptuEditor(group,existing) {
+  if (!isAdmin() || !['iptu','iptuCompany'].includes(group)) return;
+  const form = byId('iptuEditorForm');
+  const feedback = byId('iptuEditorStatus');
+  byId('iptuEditorTitle').textContent = existing ? 'Editar cadastro fiscal' : 'Novo cadastro de IPTU';
+  byId('iptuEditorFields').innerHTML =
+    field('CIF','cif','text',existing?.cif,'inputmode="numeric" maxlength="30" required') +
+    field('Inscrição cartográfica','registration','text',existing?.registration,'maxlength="30" required') +
+    field('Endereço','street','text',existing?.street,'maxlength="200" required') +
+    field('Bairro','neighborhood','text',existing?.neighborhood,'maxlength="150"') +
+    field('Lote','lot','text',existing?.lot,'maxlength="60"') +
+    field('Área do terreno','land','text',existing?.land,'maxlength="60"') +
+    field('Valor venal','assessed','text',existing?.assessed,'maxlength="60"') +
+    field('Observações','ownershipNote','text',existing?.ownershipNote,'maxlength="500"') +
+    '<label>' + (existing ? 'Substituir PDF (opcional)' : 'PDF do cadastro') +
+    '<input name="pdf" type="file" accept=".pdf,application/pdf" ' + (existing ? '' : 'required') + '></label>';
+  feedback.textContent = '';
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!isAdmin() || saving || savingTask) return;
+    const data = Object.fromEntries(new FormData(form));
+    const {pdf,...raw} = data;
+    const record = Object.fromEntries(Object.entries(raw).map(([key,value]) => [key,value.trim()]));
+    if (!/^\d{1,30}$/.test(record.cif) || !/^\d{2}\.\d{2}\.\d{4}\.\d{4}\.\d{3}$/.test(record.registration) || !record.street) {
+      feedback.textContent = 'Confira o CIF, o endereço e a inscrição cartográfica no padrão 00.00.0000.0000.000.';
+      return;
+    }
+    const records = state.iptuDocuments[group] ?? [];
+    if (records.some(row => row !== existing && (row.cif === record.cif || row.registration === record.registration))) {
+      feedback.textContent = 'Já existe um cadastro com esse CIF ou inscrição neste grupo.';
+      return;
+    }
+    const startRevision = revision;
+    const submit = event.submitter;
+    if (submit) submit.disabled = true;
+    feedback.textContent = 'Salvando cadastro fiscal…';
+    try {
+      const file = pdf.size ? pdf : null;
+      if (file && (file.size > 20971520 || await file.slice(0,5).text() !== '%PDF-')) {
+        throw new Error('Envie um arquivo PDF de até 20 MB.');
+      }
+      if (!file && !existing) throw new Error('Anexe o PDF do cadastro.');
+      if (file) {
+        record.name = file.name;
+        record.path = 'iptu/' + group + '/' + record.cif + '-' + await fileDigest(file) + '.pdf';
+        await cloud.upload(record.path,new Blob([file],{type:'application/pdf'}),{reuse:true});
+      } else {
+        record.path = existing.path;
+        record.name = existing.name;
+      }
+      record.text = !file && existing?.text ? existing.text : [record.street,record.neighborhood,record.ownershipNote].filter(Boolean).join('\n');
+      if (revision !== startRevision) throw new Error('O painel mudou. Abra o cadastro novamente antes de salvar.');
+      const next = {...state,iptuDocuments:{...state.iptuDocuments,[group]:existing ?
+        records.map(row => row === existing ? record : row) : [...records,record]}};
+      if (existing && existing.registration !== record.registration) {
+        for (const key of ['iptuAliases','iptuMatriculas']) {
+          const value = state[key][existing.registration];
+          if (value && !state[key][record.registration]) next[key] = {...state[key],[record.registration]:value};
+        }
+      }
+      if (!await save(next)) throw new Error(byId('notice').textContent || 'Não foi possível salvar o cadastro.');
+      byId('iptuEditor').close();
+      byId('notice').textContent = 'Cadastro fiscal salvo.';
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally { if (submit) submit.disabled = false; }
+  };
+  byId('iptuEditor').showModal();
+  form.elements.cif.focus();
+}
+byId('iptuEditorCancel').onclick = () => byId('iptuEditor').close();
 
 async function downloadIptu(record) {
   if (!record) return;
@@ -1195,7 +1273,8 @@ function render() {
   byId('title').textContent = title;
   byId('subtitle').textContent = subtitle;
   byId('add').textContent = label;
-  byId('add').hidden = !canEdit() || !label || view==='rentals' && rentalSection!=='properties';
+  byId('add').hidden = !canEdit() || !label || view==='rentals' && rentalSection!=='properties' ||
+    ['iptu','iptuCompany'].includes(view) && !isAdmin();
   byId('adminNav').hidden = !isAdmin();
   const mobile = byId('mobileView');
   if (!mobile.options.length) {
@@ -1311,7 +1390,10 @@ byId('form').onsubmit = async event => {
   byId('editor').close();
 };
 byId('cancel').onclick = () => byId('editor').close();
-byId('add').onclick = () => openEditor(view==='vehicles'?'vehicles':view==='rentals'?'rentals':'tasks');
+byId('add').onclick = () => {
+  if (['iptu','iptuCompany'].includes(view)) openIptuEditor(view);
+  else openEditor(view==='vehicles'?'vehicles':view==='rentals'?'rentals':'tasks');
+};
 byId('vehicleAlerts').onclick = async event => {
   if (event.target.id!=='openVehicleAlerts' || (view==='solar'&&!await preserveSolarDraft())) return;
   view='vehicles';
@@ -1359,7 +1441,7 @@ byId('content').onclick = async event => {
       try {
         const latest = await cloud.load();
         if (saving) throw new Error('Aguarde a gravação atual.');
-        if (latest.revision > revision) { state = updateLedger(validate(latest.state)); revision = latest.revision; render(); }
+        if (latest.revision > revision) { state = updateLedger({...validate(latest.state),tasks:state.tasks}); revision = latest.revision; render(); }
         const row = reminderOptions().find(item => item.key === id && item.ready && !item.sent);
         if (!row) throw new Error('O lembrete deixou de estar disponível.');
         tab.location.replace('https://wa.me/' + row.rental.whatsapp + '?text=' + encodeURIComponent(row.text));
