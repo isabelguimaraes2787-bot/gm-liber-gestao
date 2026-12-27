@@ -12,6 +12,7 @@ const assets = {
   '/lembretes.mjs':['lembretes.mjs','text/javascript; charset=utf-8'],
   '/admin.mjs':['admin.mjs','text/javascript; charset=utf-8'],
   '/conta.mjs':['conta.mjs','text/javascript; charset=utf-8'],
+  '/recuperacao.mjs':['recuperacao.mjs','text/javascript; charset=utf-8'],
   '/marca.png':['marca.png','image/png']
 };
 const routes = {

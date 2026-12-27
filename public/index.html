@@ -2,6 +2,17 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<script>
+  (() => {
+    const url = new URL(window.location.href);
+    const sensitive = /^(email|password|currentpassword|newpassword|confirmation)$/i;
+    const keys = [...url.searchParams.keys()].filter(key => sensitive.test(key));
+    if (!keys.length) return;
+    for (const key of keys) url.searchParams.delete(key);
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  })();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GM Liber Gestão</title>
 <link rel="stylesheet" href="/painel.css">
@@ -11,20 +22,20 @@
   <section class="login-card">
     <div class="login-brand"><img src="/marca.png" alt="" width="54" height="54"><span>GM Liber</span></div>
     <h1>Gestão de imóveis</h1>
-    <form id="loginForm" hidden>
-      <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
-      <label>Senha<input type="password" name="password" autocomplete="current-password" required></label>
+    <form id="loginForm" method="post" hidden>
+      <label>E-mail<input type="email" id="loginEmail" autocomplete="username" required></label>
+      <label>Senha<input type="password" id="loginPassword" autocomplete="current-password" required></label>
       <button class="primary" type="submit">Entrar</button>
       <button id="recoverOpen" class="text-button" type="button">Esqueci minha senha</button>
     </form>
-    <form id="recoverForm" hidden>
-      <label>E-mail da conta<input type="email" name="email" autocomplete="email" required></label>
+    <form id="recoverForm" method="post" hidden>
+      <label>E-mail da conta<input type="email" id="recoveryEmail" autocomplete="email" required></label>
       <button class="primary" type="submit">Enviar link de recuperação</button>
       <button class="text-button" type="button" data-return-login>Voltar para o login</button>
     </form>
-    <form id="newPasswordForm" hidden>
-      <label>Nova senha<input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
-      <label>Confirme a nova senha<input type="password" name="confirmation" autocomplete="new-password" minlength="8" required></label>
+    <form id="newPasswordForm" method="post" hidden>
+      <label>Nova senha<input type="password" id="resetPassword" autocomplete="new-password" minlength="8" required></label>
+      <label>Confirme a nova senha<input type="password" id="resetConfirmation" autocomplete="new-password" minlength="8" required></label>
       <button class="primary" type="submit">Salvar nova senha</button>
       <button class="text-button" type="button" data-return-login>Voltar para o login</button>
     </form>
@@ -69,11 +80,11 @@
 </main>
 <dialog id="accountDialog" aria-labelledby="accountTitle">
   <div class="panel-head"><div><h2 id="accountTitle">Minha conta</h2><p id="accountEmail" class="meta"></p></div><button type="button" id="accountClose">Fechar</button></div>
-  <form id="changePasswordForm">
+  <form id="changePasswordForm" method="dialog">
     <h3>Trocar senha</h3>
-    <label>Senha atual<input name="currentPassword" type="password" autocomplete="current-password" required></label>
-    <label>Nova senha<input name="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
-    <label>Confirme a nova senha<input name="confirmation" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Senha atual<input id="currentPassword" type="password" autocomplete="current-password" required></label>
+    <label>Nova senha<input id="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label>Confirme a nova senha<input id="changeConfirmation" type="password" autocomplete="new-password" minlength="8" required></label>
     <button class="primary" type="submit">Salvar nova senha</button><p id="changePasswordStatus" role="status"></p>
   </form>
 </dialog>

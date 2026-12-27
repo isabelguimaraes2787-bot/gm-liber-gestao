@@ -24,7 +24,9 @@ export const cloud = (() => {
     return responseValue(await fetch(config.url + '/auth/v1/' + route, {
       method: 'POST',
       headers: {apikey: config.key, 'Content-Type': 'application/json'},
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer'
     }));
   }
 

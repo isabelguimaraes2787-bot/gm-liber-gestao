@@ -2,29 +2,33 @@ export function bindPasswordForms(cloud, onPasswordUpdated) {
   const loginForm = document.getElementById('loginForm');
   const recoveryForm = document.getElementById('recoverForm');
   const passwordForm = document.getElementById('newPasswordForm');
+  const email = document.getElementById('loginEmail');
+  const recoveryEmail = document.getElementById('recoveryEmail');
+  const password = document.getElementById('resetPassword');
+  const confirmation = document.getElementById('resetConfirmation');
   const notice = document.getElementById('loginFeedback');
   const show = form => {
     for (const item of [loginForm,recoveryForm,passwordForm]) item.hidden = item !== form;
   };
 
   document.getElementById('recoverOpen').onclick = () => {
-    recoveryForm.elements.email.value = loginForm.elements.email.value;
+    recoveryEmail.value = email.value;
     notice.textContent = '';
     show(recoveryForm);
-    recoveryForm.elements.email.focus();
+    recoveryEmail.focus();
   };
   for (const button of document.querySelectorAll('[data-return-login]')) button.onclick = () => {
     cloud.discardPasswordLink();
     show(loginForm);
     notice.textContent = '';
-    loginForm.elements.email.focus();
+    email.focus();
   };
   recoveryForm.onsubmit = async event => {
     event.preventDefault();
     const button = event.submitter;
     button.disabled = true;
     try {
-      await cloud.requestPassword(recoveryForm.elements.email.value.trim());
+      await cloud.requestPassword(recoveryEmail.value.trim());
       notice.textContent = 'Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.';
     } catch {
       notice.textContent = 'Não foi possível solicitar a recuperação agora. Tente novamente mais tarde.';
@@ -32,7 +36,6 @@ export function bindPasswordForms(cloud, onPasswordUpdated) {
   };
   passwordForm.onsubmit = async event => {
     event.preventDefault();
-    const {password, confirmation} = passwordForm.elements;
     if (password.value !== confirmation.value) {
       notice.textContent = 'As senhas precisam ser iguais.';
       confirmation.focus();
@@ -55,7 +58,7 @@ export function bindPasswordForms(cloud, onPasswordUpdated) {
     showNewPassword: () => {
       show(passwordForm);
       notice.textContent = 'Defina sua nova senha para acessar o painel.';
-      passwordForm.elements.password.focus();
+      password.focus();
     }
   };
 }
@@ -64,6 +67,9 @@ export function bindAccountDialog(cloud) {
   const byId = id => document.getElementById(id);
   const dialog = byId('accountDialog');
   const form = byId('changePasswordForm');
+  const currentPassword = byId('currentPassword');
+  const newPassword = byId('newPassword');
+  const confirmation = byId('changeConfirmation');
   const notice = byId('changePasswordStatus');
   byId('accountOpen').onclick = () => {
     form.reset();
@@ -75,7 +81,6 @@ export function bindAccountDialog(cloud) {
   dialog.onclose = () => form.reset();
   form.onsubmit = async event => {
     event.preventDefault();
-    const {currentPassword,newPassword,confirmation} = form.elements;
     if (newPassword.value !== confirmation.value || newPassword.value === currentPassword.value) {
       notice.textContent = newPassword.value === currentPassword.value ? 'Escolha uma senha diferente da atual.' : 'As senhas novas precisam ser iguais.';
       return;

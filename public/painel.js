@@ -2205,26 +2205,13 @@ async function startPanel() {
     render();
   }
 
-  try {
-    if (!await cloud.init()) {
-      feedback.textContent = 'O painel aguarda a configuração do Supabase.';
-      return;
-    }
-    if (cloud.hasPasswordLink()) { passwordForms.showNewPassword(); return; }
-    passwordForms.showLogin();
-    if (cloud.hasSession()) await openPanel();
-    feedback.textContent = '';
-  } catch (error) {
-    feedback.textContent = error.message || 'Falha ao conectar ao painel.';
-  }
-
   form.onsubmit = async event => {
     event.preventDefault();
     const button = event.submitter;
     button.disabled = true;
     feedback.textContent = 'Conectando…';
     try {
-      await cloud.signIn(form.elements.email.value.trim(), form.elements.password.value);
+      await cloud.signIn(byId('loginEmail').value.trim(),byId('loginPassword').value);
       await openPanel();
       form.reset();
       feedback.textContent = '';
@@ -2234,6 +2221,22 @@ async function startPanel() {
     } finally { button.disabled = false; }
   };
   byId('logout').onclick = () => cloud.signOut().catch(() => {});
+
+  let initialized = false;
+  try {
+    initialized = await cloud.init();
+    if (!initialized) {
+      feedback.textContent = 'O painel aguarda a configuração do Supabase.';
+      return;
+    }
+    if (cloud.hasPasswordLink()) { passwordForms.showNewPassword(); return; }
+    if (cloud.hasSession()) await openPanel();
+    passwordForms.showLogin();
+    feedback.textContent = '';
+  } catch (error) {
+    if (initialized) passwordForms.showLogin();
+    feedback.textContent = error.message || 'Falha ao conectar ao painel.';
+  }
 }
 startPanel();
 
