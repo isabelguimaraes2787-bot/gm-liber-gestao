@@ -143,10 +143,42 @@ export const cloud = (() => {
   }
 
   const table = '/rest/v1/painel';
+  let legacyTasks = [];
   async function load() {
     const rows = await responseValue(await request(table + '?select=state,revision&owner_id=eq.' + owner()));
     if (!rows?.length) throw new Error('Seu acesso ao painel ainda não foi habilitado.');
+    legacyTasks = rows[0].state.tasks ?? [];
     return rows[0];
+  }
+
+  const taskTable = '/rest/v1/tarefas';
+  const taskFields = 'id,name,priority,date,time,notes,done,revision';
+  const readTask = row => ({...row,date:row.date ?? '',time:row.time?.slice(0,5) ?? ''});
+  async function loadTasks(archived = false) {
+    const tasks = [];
+    let after = '';
+    for (;;) {
+      const route = taskTable + '?select=' + taskFields + (archived ? ',archived' : '&archived=eq.false') +
+        '&owner_id=eq.' + owner() + '&order=id&limit=500' + (after ? '&id=gt.' + encodeURIComponent(after) : '');
+      const rows = await responseValue(await request(route));
+      tasks.push(...rows.map(readTask));
+      if (rows.length < 500) return tasks;
+      after = rows.at(-1).id;
+    }
+  }
+
+  async function saveTask(task, previous, archive = false) {
+    const {id,name,priority,date,time,notes,done} = task;
+    const fields = {name,priority,date:date || null,time:time || null,notes,done};
+    const route = taskTable + '?select=' + taskFields + (previous ?
+      '&owner_id=eq.' + owner() + '&id=eq.' + encodeURIComponent(id) + '&revision=eq.' + previous.revision : '');
+    const rows = await responseValue(await request(route,{
+      method:previous ? 'PATCH' : 'POST',
+      headers:{'Content-Type':'application/json',Prefer:'return=representation'},
+      body:JSON.stringify(archive ? {archived:true} : previous ? fields : {...fields,id,owner_id:owner()})
+    }));
+    if (!rows?.length) throw new Error('A tarefa mudou em outro dispositivo. Confira a lista antes de tentar novamente.');
+    return readTask(rows[0]);
   }
 
   async function loadReminderRun(day) {
@@ -154,17 +186,12 @@ export const cloud = (() => {
     return rows[0] ?? null;
   }
 
-  async function save(state, revision, importLegacy = false) {
-    if (importLegacy) {
-      const saved = await rpc('salvar_importacao_inicial',{p_revisao:revision,p_state:state});
-      workspace.importacao_inicial = false;
-      return saved;
-    }
+  async function save(state, revision) {
     const route = table + '?select=revision&owner_id=eq.' + owner() + '&revision=eq.' + revision;
     const rows = await responseValue(await request(route, {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json', Prefer: 'return=representation'},
-      body: JSON.stringify({state, revision: revision + 1})
+      body: JSON.stringify({state:{...state,tasks:legacyTasks}, revision: revision + 1})
     }));
     if (!rows?.length) throw new Error('O painel foi alterado em outra aba ou aparelho. Recarregue a página antes de salvar.');
     return rows[0].revision;
@@ -213,7 +240,8 @@ export const cloud = (() => {
 
   return {init,context,hasSession:()=>Boolean(session),hasPasswordLink:()=>Boolean(passwordLink),
     accountEmail:()=>session?.user?.email ?? '',discardPasswordLink:()=>{passwordLink=null;},signIn,signOut,requestPassword,updatePassword,changePassword,inviteStatus,
-    load,loadReminderRun,save,upload,download,remove,invite,
+    load,loadTasks,saveTask,loadReminderRun,save,upload,download,remove,invite,
+    recover:(p_revisao,p_state,p_tarefas,p_origem,p_resumo)=>rpc('recuperar_painel',{p_revisao,p_state,p_tarefas,p_origem,p_resumo}),
     loadAdmin:()=>rpc('administracao_painel'),setStorageLimit:p_bytes=>rpc('configurar_limite',{p_bytes}),
     resetMemberPassword:async p_user=>{
       const email = await rpc('email_redefinicao_membro',{p_user});

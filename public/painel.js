@@ -2,6 +2,7 @@ import {cloud} from './cloud.js';
 import {calculateReminders,reminderDay,validPhone} from './lembretes.mjs';
 import {adminView,profileLabel,saveAdminForm} from './admin.mjs';
 import {bindPasswordForms,bindAccountDialog} from './conta.mjs';
+import {prepareRecovery} from './recuperacao.mjs';
 const byId = id => document.getElementById(id);
 function initialSolar() { return {clients:[],months:{},meterPeriods:{}}; }
 const seedVehicles = [];
@@ -168,6 +169,7 @@ const isAdmin = () => access?.perfil === 'admin';
 const canEdit = () => isAdmin() || access?.perfil === 'operador';
 const writeActions = new Set(['add-task','edit-task','edit-vehicle','edit-rental','occupy-rental','toggle','pay','rent-origin-pay','open-reminder','mark-reminder']);
 let saving = false;
+let savingTask = false;
 const currentPeriod = () => dayKey().slice(0,7);
 
 function withoutLegacySeeds(data) {
@@ -237,14 +239,14 @@ const views = {
   vehicles:['Veículos','Controle o vencimento dos documentos por placa.','+ Novo veículo']
 };
 
-async function save(next, restore = false, refresh = true, importLegacy = false) {
-  if (!canEdit() || saving) return false;
+async function save(next, restore = false, refresh = true) {
+  if (!canEdit() || saving || savingTask) return false;
   saving = true;
   const feedback = byId('notice');
   feedback.textContent = 'Salvando…';
   try {
     next = updateLedger(withoutLegacySeeds(next));
-    revision = await cloud.save(next, revision, importLegacy);
+    revision = await cloud.save(next, revision);
     state = next;
     feedback.textContent = '';
     if (refresh) render();
@@ -253,6 +255,25 @@ async function save(next, restore = false, refresh = true, importLegacy = false)
     feedback.textContent = error.message || 'Não foi possível salvar.';
     return false;
   } finally { saving = false; }
+}
+
+async function changeTask(task, previous, archive = false, feedback = byId('notice')) {
+  if (!canEdit() || saving || savingTask) return false;
+  savingTask = true;
+  feedback.textContent = 'Salvando tarefa…';
+  try {
+    const updated = await cloud.saveTask(task,previous,archive);
+    const remaining = state.tasks.filter(item => item.id !== task.id);
+    state = {...state,tasks:archive ? remaining : [...remaining,updated]};
+    feedback.textContent = '';
+    render();
+    return true;
+  } catch (error) {
+    feedback.textContent = error.message || 'Não foi possível salvar a tarefa.';
+    return false;
+  } finally {
+    savingTask = false;
+  }
 }
 const stat = (label,value) => '<div class="stat"><span class="muted">'+label+'</span><strong>'+value+'</strong></div>';
 const emptyMessage = text => '<p class="empty">'+text+'</p>';
@@ -1184,7 +1205,7 @@ function render() {
   }
   mobile.value = view;
   byId('adminTools').hidden = !isAdmin() || view !== 'admin';
-  byId('legacySetup').hidden = !isAdmin() || !access.importacao_inicial;
+  byId('legacySetup').hidden = !isAdmin();
   document.querySelectorAll('[data-view]').forEach(button=>button.setAttribute('aria-current',String(button.dataset.view===view)));
   byId('content').innerHTML = {tasks:tasksView,agenda:agendaView,rentals:rentalsView,iptu:iptuView,iptuCompany:iptuView,solar:solarView,vehicles:vehiclesView,vehicleQueries:vehicleQueriesView,reminders:remindersView,admin:()=>adminView(adminData,adminError)}[view]();
   if (!canEdit() && view === 'solar') {
@@ -1236,7 +1257,11 @@ function openEditor(type,id='',priority='normal',startRental=false) {
   byId('editor').showModal();
   byId('form').elements.name.focus();
   if (editing) byId('delete').onclick = async () => {
-    if (confirm('Excluir “'+editing.name+'”?') && await save({...state,[type]:state[type].filter(item=>item.id!==editing.id)})) byId('editor').close();
+    const previous = editing;
+    if (!confirm('Excluir “'+previous.name+'”?')) return;
+    const saved = type === 'tasks' ? await changeTask(previous,previous,true,byId('formError')) :
+      await save({...state,[type]:state[type].filter(item=>item.id!==previous.id)});
+    if (saved) byId('editor').close();
   };
 }
 byId('form').onsubmit = async event => {
@@ -1272,7 +1297,12 @@ byId('form').onsubmit = async event => {
   }
   const row = {...data,id};
   const items = editing ? state[editorType].map(item=>item.id===id?row:item) : [...state[editorType],row];
-  if (!await save({...state,[editorType]:items})) { byId('formError').textContent = 'Não foi possível salvar no painel.'; return; }
+  const saved = editorType === 'tasks' ? await changeTask(row,editing,false,byId('formError')) :
+    await save({...state,[editorType]:items});
+  if (!saved) {
+    if (!byId('formError').textContent) byId('formError').textContent = 'Não foi possível salvar no painel.';
+    return;
+  }
   if (view==='agenda' && row.date) {
     selectedDay = row.date;
     month = new Date(row.date+'T12:00:00');
@@ -1351,7 +1381,11 @@ byId('content').onclick = async event => {
     case 'property-sheet': openPropertySheet(id);break;
     case 'occupy-rental': openEditor('rentals',id,'normal',true);break;
     case 'edit-rental': openEditor('rentals',id);break;
-    case 'toggle': await save({...state,tasks:state.tasks.map(task=>task.id===id?{...task,done:!task.done}:task)});break;
+    case 'toggle': {
+      const previous = state.tasks.find(task => task.id === id);
+      if (previous) await changeTask({...previous,done:!previous.done},previous);
+      break;
+    }
     case 'rent-section':
       if (rentalSection===id) break;
       rentalSection=id;
@@ -1725,28 +1759,7 @@ byId('export').onclick = async () => {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 byId('import').onclick = () => { if (isAdmin()) byId('backup').click(); };
-byId('backup').onchange = async event => {
-  const file = event.target.files[0];
-  event.target.value='';
-  if (!file || !isAdmin()) return;
-  try {
-    if (saving) return;
-    const baseRevision = revision;
-    const data = JSON.parse(await file.text());
-    const next = validate(data);
-    if (!confirm('Restaurar '+next.tasks.length+' tarefa(s) e '+next.rentals.length+' imóvel(is)? Os registros e anexos atuais serão substituídos pelo conteúdo do backup.')) return;
-    byId('notice').textContent = 'Restaurando os arquivos do backup…';
-    await restorePropertyFiles(next,data.propertyFiles ?? []);
-    next.iptuDocuments = state.iptuDocuments;
-    next.companyTaxId ||= state.companyTaxId;
-    if (data.iptuFiles?.iptu || data.iptuFiles?.iptuCompany) {
-      next.iptuDocuments = {};
-      await restoreIptu(next,{iptu:[],iptuCompany:[],...data.iptuFiles});
-    }
-    if (baseRevision !== revision) throw new Error('O painel mudou durante a restauração. Tente novamente.');
-    if (await save(next,true)) byId('notice').textContent='Backup restaurado.';
-  } catch (error) { byId('notice').textContent=error.message || 'Não foi possível restaurar o backup.'; }
-};
+byId('backup').onchange = event => recoverFile(event,'json');
 const propertyMime = {
   contract:['application/pdf'],
   photos:['image/jpeg','image/png','image/webp']
@@ -1910,22 +1923,39 @@ function decodeFile(base64, mime) {
   return new Blob([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], {type:mime});
 }
 
-async function restorePropertyFiles(next, files) {
+async function preparePropertyFiles(next, files) {
   if (!Array.isArray(files)) throw new Error('Anexos inválidos.');
   const ids = new Set(next.rentals.map(row => row.id));
-  const groups = new Map();
-  next.propertyFileScope = propertyKey();
-  next.propertyAttachments = {};
-  next.propertyHasFiles = files.length > 0;
+  const prepared = [];
+  const staged = new Set();
+  const checksums = new Map();
   for (const file of files) {
     if (!ids.has(file.rentalId) || !Object.hasOwn(propertyMime,file.kind) ||
         !propertyMime[file.kind].includes(file.mime) || typeof file.name !== 'string' ||
         typeof file.data !== 'string') throw new Error('Anexo inválido.');
     const key = next.propertyFileScope + '/' + file.rentalId;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({id:propertyKey(),kind:file.kind,name:file.name,blob:decodeFile(file.data,file.mime)});
+    const blob = decodeFile(file.data,file.mime);
+    if (!blob.size || blob.size > 20971520) throw new Error('Anexo vazio ou acima de 20 MB.');
+    const digest = await fileDigest(blob);
+    const path = 'imoveis/' + key + '/' + digest + '-' + file.kind;
+    const existing = next.propertyAttachments[key] ?? [];
+    const candidates = existing.filter(item => item.kind === file.kind && item.name === file.name);
+    let duplicate = staged.has(path) || existing.some(item => item.path === path);
+    for (const candidate of candidates) {
+      if (duplicate) break;
+      if (!checksums.has(candidate.path)) checksums.set(candidate.path,await fileDigest(await cloud.download(candidate.path)));
+      duplicate = checksums.get(candidate.path) === digest;
+    }
+    if (duplicate) continue;
+    staged.add(path);
+    prepared.push({key,blob,record:{id:digest+'-'+file.kind,kind:file.kind,name:file.name,path}});
   }
-  for (const [key, group] of groups) next.propertyAttachments[key] = await uploadPropertyFiles(key, group);
+  return prepared;
+}
+
+async function fileDigest(blob) {
+  const digest = await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+  return Array.from(new Uint8Array(digest),byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
 async function restoreIptu(next, datasets) {
@@ -1945,12 +1975,11 @@ async function restoreIptu(next, datasets) {
   const total = Object.values(prepared).reduce((count,records) => count + records.length,0);
   let completed = 0;
   for (const [group, records] of Object.entries(prepared)) {
-    next.iptuDocuments[group] = [];
+    next.iptuDocuments[group] = [...(next.iptuDocuments[group] ?? [])];
     for (const {pdf,...record} of records) {
       byId('notice').textContent = 'Enviando PDF ' + (completed + 1) + ' de ' + total + '…';
       const blob = decodeFile(pdf,'application/pdf');
-      const digest = await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
-      const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+      const fingerprint = await fileDigest(blob);
       const path = 'iptu/' + group + '/' + record.cif + '-' + fingerprint + '.pdf';
       await cloud.upload(path,blob,{reuse:true});
       next.iptuDocuments[group].push({...record,path});
@@ -1972,46 +2001,68 @@ function legacyHtmlData(html, name) {
   return value.startsWith('JSON.parse(') ? JSON.parse(JSON.parse(value.slice(11,-1))) : JSON.parse(value);
 }
 
-byId('importLegacy').onclick = () => { if (isAdmin() && access.importacao_inicial) byId('legacyFile').click(); };
-byId('legacyFile').onchange = async event => {
+byId('importLegacy').onclick = () => { if (isAdmin()) byId('legacyFile').click(); };
+byId('legacyFile').onchange = event => recoverFile(event,'html');
+
+async function recoverFile(event,origin) {
   const file = event.target.files[0];
-  event.target.value = '';
-  if (!file || saving || !isAdmin() || !access.importacao_inicial) return;
-  const baseRevision = revision;
-  const startingState = state;
-  byId('notice').textContent = 'Conferindo o HTML original…';
+  event.target.value='';
+  if (!file || saving || savingTask || !isAdmin()) return;
+  saving = true;
+  const notice = byId('notice');
+  notice.textContent = 'Conferindo o histórico…';
   try {
-    const html = await file.text();
-    const datasets = {iptu:legacyHtmlData(html,'iptuRecords'),iptuCompany:legacyHtmlData(html,'companyIptuRecords')};
-    const hasRecords = startingState.tasks.length || startingState.rentals.length || startingState.vehicles.length ||
-      startingState.solar.clients.length || Object.values(startingState.ledger).some(rows=>rows.length);
-    const next = hasRecords ? {...startingState,iptuDocuments:{}} : validate(legacyHtmlData(html,'initialBackup'));
-    if (!confirm('Importar ' + (datasets.iptu.length + datasets.iptuCompany.length) +
-        ' PDFs de IPTU' + (hasRecords ? ' e atualizar o catálogo de IPTU existente' : ' e os cadastros iniciais do HTML') + '?')) {
-      byId('notice').textContent = '';
+    const contents = await file.text();
+    const data = origin === 'html' ? legacyHtmlData(contents,'initialBackup') : JSON.parse(contents);
+    let documents = data.iptuFiles ?? {};
+    if (origin === 'html') {
+      documents = {iptu:legacyHtmlData(contents,'iptuRecords'),iptuCompany:legacyHtmlData(contents,'companyIptuRecords')};
+      data.companyTaxId = contents.match(/<p>CNPJ ([\d./-]+)<\/p>/)?.[1] ?? '';
+      if (!data.photoAgendaImported) {
+        const ids = new Set(data.tasks.map(row => row.id));
+        data.tasks.push(...legacyHtmlData(contents,'photoAgendaTasks').filter(row => !ids.has(row.id)));
+      }
+      if (!data.imported) {
+        const key = name => name.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('pt-BR');
+        const names = new Set(data.rentals.map(row => key(row.name)));
+        const ids = new Set(data.rentals.map(row => row.id));
+        data.rentals.push(...legacyHtmlData(contents,'importedRentals').filter(row => !names.has(key(row.name)) && !ids.has(row.id)));
+      }
+    }
+    const latest = await cloud.load();
+    const current = updateLedger(validate(latest.state));
+    const knownTasks = await cloud.loadTasks(true);
+    const plan = prepareRecovery(current,validate(data),knownTasks,data.propertyFiles ?? [],documents);
+    const next = updateLedger(validate(plan.state));
+    const files = await preparePropertyFiles(next,plan.files);
+    const summary = Object.entries(plan.counts).map(([label,count]) =>
+      label + ' — ' + count.new + ' novos, ' + count.existing + ' correspondentes, ' + count.conflicts + ' divergentes');
+    summary.push('Anexos de imóveis — ' + files.length + ' novos de ' + plan.files.length + ' conferidos');
+    if (!confirm('Prévia da recuperação\n\n' + summary.join('\n') +
+        '\n\nOs registros da nuvem têm prioridade nos campos já preenchidos. Aplicar a recuperação?')) {
+      notice.textContent = '';
       return;
     }
-    byId('notice').textContent = 'Enviando documentos ao armazenamento privado…';
-    next.companyTaxId = html.match(/<p>CNPJ ([\d./-]+)<\/p>/)?.[1] ?? next.companyTaxId;
-    await restoreIptu(next,datasets);
-    if (!hasRecords) {
-      const data = legacyHtmlData(html,'initialBackup');
-      const names = new Set(next.rentals.map(row => row.name.trim().toLowerCase()));
-      const ids = new Set(next.rentals.map(row => row.id));
-      const extra = legacyHtmlData(html,'importedRentals').filter(row => !names.has(row.name.trim().toLowerCase()) && !ids.has(row.id));
-      const tasks = new Set(next.tasks.map(row => row.id));
-      next.rentals.push(...extra);
-      next.tasks.push(...legacyHtmlData(html,'photoAgendaTasks').filter(row => !tasks.has(row.id)));
-      Object.assign(next,validate(next));
-      await restorePropertyFiles(next,data.propertyFiles ?? []);
+    for (const {key,blob,record} of files) {
+      notice.textContent = 'Enviando anexos ao armazenamento privado…';
+      await cloud.upload(record.path,blob,{reuse:true});
+      next.propertyAttachments[key] = [...(next.propertyAttachments[key] ?? []),record];
     }
-    if (revision !== baseRevision) throw new Error('O painel mudou durante a importação. Tente novamente.');
-    if (await save(next,true,true,true)) {
-      byId('notice').textContent = 'HTML importado.';
-      if (view === 'admin') await refreshAdministration();
-    }
-  } catch (error) { byId('notice').textContent = error.message || 'Falha ao importar o HTML.'; }
-};
+    next.propertyHasFiles ||= files.length > 0;
+    await restoreIptu(next,plan.iptu);
+    const result = await cloud.recover(latest.revision,{...next,tasks:[]},plan.tasks,origin,
+      {...plan.counts,arquivosNovos:files.length});
+    revision = result.revision;
+    state = {...next,tasks:await cloud.loadTasks()};
+    render();
+    if (view === 'admin') await refreshAdministration();
+    notice.textContent = 'Recuperação concluída. ' + result.insertedTasks + ' tarefa(s) importada(s).';
+  } catch (error) {
+    notice.textContent = error.message || 'Não foi possível recuperar o histórico.';
+  } finally {
+    saving = false;
+  }
+}
 
 const lightsToggle = byId('christmasLightsToggle');
 lightsToggle.onclick = () => {
@@ -2062,7 +2113,8 @@ async function startPanel() {
   async function openPanel() {
     access = await cloud.context();
     const row = await cloud.load();
-    state = updateLedger(validate(row.state));
+    const tasks = await cloud.loadTasks();
+    state = updateLedger({...validate(row.state),tasks});
     revision = row.revision;
     login.hidden = true;
     byId('app').hidden = false;

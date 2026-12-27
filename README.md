@@ -113,16 +113,16 @@ Para habilitar convites e recuperação de senha em produção:
 2. Em **Authentication**, configure um servidor SMTP para entrega aos endereços da equipe. O mecanismo de e-mail padrão do Supabase é limitado e pode atender somente membros autorizados do projeto.
 3. Na Vercel, defina `APP_ORIGIN=https://gm-liber-gestao.vercel.app` e configure `SUPABASE_SECRET_KEY` como segredo do ambiente de Produção. Em desenvolvimento, o servidor local usa automaticamente o endereço local como `APP_ORIGIN`.
 
-O link de convite e a opção **Esqueci minha senha** abrem a tela para definir uma nova senha. A opção **Importar HTML original** aparece para o administrador até a primeira importação bem-sucedida. Backups ficam na área administrativa.
+O link de convite e a opção **Esqueci minha senha** abrem a tela para definir uma nova senha. Backups e recuperação de histórico ficam na área administrativa.
 
 ## Trazer os dados atuais
 
 1. No navegador em que o painel antigo é utilizado, clique em **Baixar backup**. Guarde o arquivo JSON em local privado. Ele contém os cadastros e os anexos dos imóveis.
-2. No painel novo, clique em **Restaurar backup** para importar o JSON. Para uma primeira migração segura, faça isso com a conta ainda vazia. Restaurar um backup substitui cadastros e anexos atuais após confirmação.
-3. Clique em **Importar HTML original** e selecione o arquivo antigo. Se já houver cadastros no painel, essa etapa adiciona ou substitui o catálogo de IPTU. Sem cadastros, também usa os registros iniciais do HTML.
+2. Aplique a migração [de tarefas e recuperação](supabase/migrations/20261227201039_tarefas_e_recuperacao.sql) depois das migrações anteriores, antes de publicar a interface. A migração leva as tarefas que já estavam no banco à tabela nova.
+3. Em **Administração**, use **Conferir backup JSON** para recuperar o estado salvo no navegador. **Conferir HTML original** também inclui os PDFs de IPTU embutidos. Revise as contagens antes de aplicar. Registros novos são acrescentados e os valores da nuvem têm prioridade em campos preenchidos. A recuperação também incorpora baixas históricas a lançamentos compatíveis ainda sem dados de pagamento.
 4. Confira os imóveis e as baixas recentes, abra um contrato e baixe um PDF de cada seção de IPTU. O backup novo inclui o catálogo e os PDFs.
 
-A importação lê o arquivo no navegador e envia os documentos individualmente ao bucket privado. Se uma importação parar durante a transferência, o estado anterior continua referenciado. Arquivos enviados durante tentativas interrompidas podem continuar no bucket até uma limpeza administrativa.
+A recuperação lê o arquivo no navegador e envia os documentos ao bucket privado. O banco registra o lote e grava os dados recuperados na mesma transação. Reexecutar o lote preserva os IDs existentes e reutiliza arquivos já enviados. Se a transferência parar antes da gravação, as referências anteriores continuam válidas.
 
 ## Lembretes
 
@@ -134,5 +134,5 @@ Na edição do imóvel, informe o telefone com código do país e confirme a aut
 - api/config.js publica exclusivamente a URL e a chave pública de conexão.
 - supabase/migrations/ cria o estado do painel no PostgreSQL e as regras de acesso ao banco e ao bucket.
 
-A versão inicial mantém o formato dos cadastros legados em um registro PostgreSQL por usuário, com controle de revisão para detectar alterações concorrentes. As baixas ficam vinculadas ao mês de referência. O painel cria registros do mês corrente conforme ele é usado. Meses ausentes do backup não são preenchidos retroativamente.
+Tarefas e Agenda usam a tabela PostgreSQL `tarefas`, com revisão por tarefa. Os demais módulos mantêm o formato dos cadastros legados no registro PostgreSQL da equipe. As baixas ficam vinculadas ao mês de referência. O painel cria registros do mês corrente conforme ele é usado. Meses ausentes do backup não são preenchidos retroativamente.
 
