@@ -1484,7 +1484,8 @@ byId('content').onsubmit = async event => {
     const button = event.submitter;
     button.disabled = true;
     try {
-      const message = await saveAdminForm(cloud,form);
+      const message = await saveAdminForm(cloud,form,button);
+      if (!message) return;
       await refreshAdministration();
       byId('notice').textContent = message;
     } catch(error) { byId('notice').textContent = error.message; }
@@ -2042,7 +2043,7 @@ async function refreshAdministration() {
   if (!isAdmin()) return;
   try {
     const [data, invite] = await Promise.all([cloud.loadAdmin(),cloud.inviteStatus().catch(() => null)]);
-    adminData = {...data,invite};
+    adminData = {...data,invite,selfEmail:cloud.accountEmail()};
     adminError = '';
   } catch(error) {
     adminData = null;

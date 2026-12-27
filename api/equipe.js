@@ -32,7 +32,7 @@ module.exports = async function manageTeam(request,response) {
   }
   const {perfil} = request.body ?? {};
   const email = typeof request.body?.email === 'string' ? request.body.email.trim() : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !['operador','leitura'].includes(perfil)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !['admin','operador','leitura'].includes(perfil)) {
     return response.status(400).json({error:'Informe um e-mail válido e selecione um perfil.'});
   }
   const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;

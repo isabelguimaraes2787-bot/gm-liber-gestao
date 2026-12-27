@@ -105,7 +105,7 @@ A migração [da rotina](supabase/migrations/202612260002_rotina_lembretes.sql) 
 - **Operador** atualiza os dados operacionais, anexa arquivos aos imóveis e registra envios de lembrete.
 - **Consulta** visualiza cadastros, documentos e relatórios.
 
-Para convidar alguém, vá em **Administração → Cadastrar usuário** e escolha o perfil. Contas novas recebem um convite por e-mail. Em **Equipe**, o administrador pode ajustar o perfil e suspender o acesso ao painel. O acesso do titular é protegido. O controle de armazenamento calcula o uso dos arquivos do painel. Informe a cota do seu plano em **Limite acompanhado** para receber avisos a partir de 80%. Esse limite é usado para acompanhamento. Os limites de upload e de plano são aplicados pelo Supabase.
+Para convidar alguém, vá em **Administração → Cadastrar usuário** e escolha o perfil. Contas novas recebem um convite por e-mail. Em **Equipe**, o administrador pode ajustar o perfil e suspender o acesso ao painel. Administradores podem promover ou rebaixar outras contas, bloquear o acesso e enviar links de redefinição de senha. Cada administrador gerencia as outras contas. O painel exige ao menos um administrador ativo. O controle de armazenamento calcula o uso dos arquivos do painel. Informe a cota do seu plano em **Limite acompanhado** para receber avisos a partir de 80%. Esse limite é usado para acompanhamento. Os limites de upload e de plano são aplicados pelo Supabase.
 
 Para habilitar convites e recuperação de senha em produção:
 

@@ -215,6 +215,10 @@ export const cloud = (() => {
     accountEmail:()=>session?.user?.email ?? '',discardPasswordLink:()=>{passwordLink=null;},signIn,signOut,requestPassword,updatePassword,changePassword,inviteStatus,
     load,loadReminderRun,save,upload,download,remove,invite,
     loadAdmin:()=>rpc('administracao_painel'),setStorageLimit:p_bytes=>rpc('configurar_limite',{p_bytes}),
+    resetMemberPassword:async p_user=>{
+      const email = await rpc('email_redefinicao_membro',{p_user});
+      await requestPassword(email);
+    },
     updateMember:(p_user,p_perfil,p_ativo)=>rpc('editar_membro_painel',{p_user,p_perfil,p_ativo})};
 })();
 
