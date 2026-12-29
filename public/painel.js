@@ -167,7 +167,7 @@ let adminData;
 let adminError = '';
 const isAdmin = () => access?.perfil === 'admin';
 const canEdit = () => isAdmin() || access?.perfil === 'operador';
-const writeActions = new Set(['add-task','edit-task','edit-vehicle','edit-rental','occupy-rental','toggle','pay','rent-origin-pay','open-reminder','mark-reminder']);
+const writeActions = new Set(['add-task','edit-task','edit-vehicle','delete-vehicle','edit-rental','occupy-rental','toggle','pay','rent-origin-pay','open-reminder','mark-reminder']);
 let saving = false;
 let savingTask = false;
 const currentPeriod = () => dayKey().slice(0,7);
@@ -1069,7 +1069,8 @@ function vehiclesView() {
       '<td><label class="vehicle-paid"><input type="checkbox" id="vehicle-paid-'+vehicle.id+'" data-vehicle-paid="'+vehicle.id+'"'+
       ' aria-label="Já paguei o licenciamento de '+vehicle.plate+' em '+year+'"'+(vehicle.paidYear===year?' checked':'')+
       '>Já paguei</label></td><td><span class="badge '+urgent+'">'+status+'</span></td>'+
-      '<td>'+action('edit-vehicle',vehicle.id,'Editar')+'</td></tr>';
+      '<td>'+(canEdit()?'<div class="actions">'+action('edit-vehicle',vehicle.id,'Editar')+
+        action('delete-vehicle',vehicle.id,'Excluir')+'</div>':'')+'</td></tr>';
   }).join('');
   return '<section class="panel filtered-report vehicle-management">'+
     '<div class="next-vehicle no-report-print"><h2>Próximo vencimento em aberto</h2>'+nextLabel+'</div>'+
@@ -1337,6 +1338,10 @@ function openEditor(type,id='',priority='normal',startRental=false) {
   byId('form').elements.name.focus();
   if (editing) byId('delete').onclick = async () => {
     const previous = editing;
+    if (type === 'vehicles') {
+      if (await deleteVehicle(previous.id)) byId('editor').close();
+      return;
+    }
     if (!confirm('Excluir “'+previous.name+'”?')) return;
     const saved = type === 'tasks' ? await changeTask(previous,previous,true,byId('formError')) :
       await save({...state,[type]:state[type].filter(item=>item.id!==previous.id)});
@@ -1389,6 +1394,13 @@ byId('form').onsubmit = async event => {
   }
   byId('editor').close();
 };
+
+async function deleteVehicle(id) {
+  if (!canEdit() || saving || savingTask) return false;
+  const vehicle = state.vehicles.find(row => row.id === id);
+  if (!vehicle || !confirm('Excluir o veículo “'+vehicle.name+'” ('+vehicle.plate+') e seu histórico de exercícios?')) return false;
+  return save({...state,vehicles:state.vehicles.filter(row => row.id !== id)});
+}
 byId('cancel').onclick = () => byId('editor').close();
 byId('add').onclick = () => {
   if (['iptu','iptuCompany'].includes(view)) openIptuEditor(view);
@@ -1460,6 +1472,7 @@ byId('content').onclick = async event => {
     case 'add-task': openEditor('tasks','',id);break;
     case 'edit-task': openEditor('tasks',id);break;
     case 'edit-vehicle': openEditor('vehicles',id);break;
+    case 'delete-vehicle': await deleteVehicle(id);break;
     case 'property-sheet': openPropertySheet(id);break;
     case 'occupy-rental': openEditor('rentals',id,'normal',true);break;
     case 'edit-rental': openEditor('rentals',id);break;
