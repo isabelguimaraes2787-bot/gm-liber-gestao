@@ -192,6 +192,8 @@ function updateLedger(data) {
   return {...data, ledger:{...data.ledger, [period]:[...rows, ...additions]}};
 }
 
+const reminderDrafts = new Map();
+
 function reminderOptions() {
   return calculateReminders(state).map(row => {
     const {rental,charge,period,due,balance} = row;
@@ -212,9 +214,13 @@ function remindersView() {
     '</h2><p>' + escape(rental.tenant || 'Inquilino a confirmar') + ' · ' + dateLabel(due) +
     (balance > 0 ? ' · ' + money(balance) : '') + '</p>' +
     (sent ? '<p class="meta">Envio registrado.</p>' : ready ?
-      '<p class="reminder-preview">' + escape(text) + '</p><div class="actions">' +
-      '<button class="primary" data-action="open-reminder" data-id="' + escape(key) + '">Abrir no WhatsApp</button>' +
-      action('mark-reminder',key,'Marcar como enviado') + '</div>' :
+      (canEdit() ? '<label>Mensagem para ' + escape(rental.tenant) +
+        '<textarea rows="4" data-reminder-message="' + escape(key) + '">' +
+        escape(reminderDrafts.get(key) ?? text) + '</textarea></label><div class="actions">' +
+        action('reset-reminder-message',key,'Usar mensagem padrão') +
+        '<button class="primary" data-action="open-reminder" data-id="' + escape(key) + '">Abrir no WhatsApp</button>' +
+        action('mark-reminder',key,'Marcar como enviado') + '</div>' :
+        '<p class="reminder-preview">' + escape(text) + '</p>') :
       '<p class="meta">Revise o inquilino, o telefone, a autorização e o valor.</p>' +
       action('edit-rental',rental.id,'Revisar cadastro')) + '</article>').join('') + '</div>';
 }
@@ -1443,10 +1449,21 @@ byId('content').onclick = async event => {
   if (!button) return;
   const {action:kind,id} = button.dataset;
   if (!canEdit() && writeActions.has(kind)) return;
+  if (kind === 'reset-reminder-message') {
+    if (canEdit()) {
+      reminderDrafts.delete(id);
+      render();
+    }
+    return;
+  }
   if (kind === 'reload-admin') { if (isAdmin()) await refreshAdministration(); return; }
   if (kind === 'open-reminder' || kind === 'mark-reminder') {
     if (saving) return;
     if (kind === 'open-reminder') {
+      const recipient = reminderOptions().find(item => item.key === id && item.ready && !item.sent)?.rental;
+      if (!recipient) return;
+      const draft = reminderDrafts.get(id)?.trim();
+      if (draft === '') { byId('notice').textContent = 'Escreva uma mensagem antes de abrir o WhatsApp.'; return; }
       const tab = window.open('about:blank','_blank');
       if (!tab) { byId('notice').textContent = 'Autorize a abertura de uma nova aba para continuar.'; return; }
       tab.opener = null;
@@ -1456,7 +1473,12 @@ byId('content').onclick = async event => {
         if (latest.revision > revision) { state = updateLedger({...validate(latest.state),tasks:state.tasks}); revision = latest.revision; render(); }
         const row = reminderOptions().find(item => item.key === id && item.ready && !item.sent);
         if (!row) throw new Error('O lembrete deixou de estar disponível.');
-        tab.location.replace('https://wa.me/' + row.rental.whatsapp + '?text=' + encodeURIComponent(row.text));
+        if (row.rental.whatsapp !== recipient.whatsapp || row.rental.tenant !== recipient.tenant) {
+          reminderDrafts.delete(id);
+          render();
+          throw new Error('O destinatário mudou. Revise a mensagem e tente novamente.');
+        }
+        tab.location.replace('https://wa.me/' + row.rental.whatsapp + '?text=' + encodeURIComponent(draft ?? row.text));
       } catch (error) { tab.close(); byId('notice').textContent = error.message; }
       return;
     }
@@ -1582,6 +1604,11 @@ byId('undoPayment').onclick = async () => {
   else byId('paymentError').textContent = 'Não foi possível remover a baixa.';
 };
 byId('content').oninput = event => {
+  const reminder = event.target.dataset.reminderMessage;
+  if (reminder && canEdit()) {
+    reminderDrafts.set(reminder,event.target.value);
+    return;
+  }
   const meterForm = event.target.form;
   if (meterForm?.dataset.meterClient) {
     meterForm.querySelector('[data-meter-summary]').innerHTML = meterSummary(readMeterForm(meterForm));
