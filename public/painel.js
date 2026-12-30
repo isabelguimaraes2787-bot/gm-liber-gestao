@@ -660,6 +660,10 @@ function receivedView() {
     emptyMessage('Nenhum pagamento registrado para este mês.'))+'</section>';
 }
 function receiptSpreadsheet(period,payments,filter) {
+  return rentalSpreadsheet(period,[{name:'Recebimentos',title:'Recebimentos de aluguéis',rows:payments,description:filter}]);
+}
+
+function rentalSpreadsheet(period,sheets) {
   const namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const relations = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const packageRelations = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -674,25 +678,29 @@ function receiptSpreadsheet(period,payments,filter) {
     return days+(value<'1900-03-01'?25568:25569);
   };
   const headings = ['Imóvel','Inquilino','Competência de origem','Data do pagamento','Valor recebido (R$)',
-    'Situação','Saldo em aberto (R$)','Conta de destino / observação'];
-  const detailRows = payments.map((payment,index)=>row(index+5,[
-    text(payment.name),text(payment.tenant),text((payment.origin||period).split('-').reverse().join('/')),
-    number(date(payment.paymentDate),2),number(amount(payment.paymentAmount),3),text(receiptStatusLabel(payment)),
-    number(partial(payment)?balance(payment)/100:null,3),text(payment.paymentNote,' s="4"')
-  ]));
-  const received = payments.reduce((sum,payment)=>sum+cents(payment.paymentAmount),0)/100;
-  const lastDetail = 4+payments.length;
-  const total = row(lastDetail+1,[text('Total recebido',' s="1"'),'<c/>','<c/>','<c/>',
-    payments.length?'<c s="5"><f>SUM(E5:E'+lastDetail+')</f><v>'+received+'</v></c>':number(0,5)]);
-  const columns = [34,30,23,20,23,15,23,58].map((width,index)=>
-    '<col min="'+(index+1)+'" max="'+(index+1)+'" width="'+width+'" customWidth="1"/>').join('');
-  const sheet = '<worksheet xmlns="'+namespace+'"><sheetViews><sheetView workbookViewId="0">'+
-    '<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>'+
-    '</sheetView></sheetViews><cols>'+columns+'</cols><sheetData>'+
-    row(1,[text('Recebimentos de aluguéis',' s="1"')])+
-    row(2,[text(monthName(period)+' · '+filter)])+
-    row(4,headings.map(title=>text(title,' s="1"')))+detailRows.join('')+total+
-    '</sheetData><autoFilter ref="A4:H'+lastDetail+'"/></worksheet>';
+    'Situação','Saldo em aberto (R$)','Conta de destino / observação','Valor do aluguel (R$)','Dia do vencimento'];
+  function worksheet({title,rows:payments,description,closing}) {
+    const detailRows = payments.map((payment,index)=>row(index+5,[
+      text(payment.name),text(payment.tenant),text((payment.origin||period).split('-').reverse().join('/')),
+      number(date(payment.paymentDate),2),number(amount(payment.paymentAmount),3),
+      text(payment.received?receiptStatusLabel(payment):'Sem pagamento'),
+      number(balance(payment)===null?null:balance(payment)/100,3),text(payment.paymentNote,' s="4"'),
+      ...(closing?[number(amount(payment.amount),3),text(payment.due)]:[])
+    ]));
+    const received = payments.reduce((sum,payment)=>sum+cents(payment.paymentAmount),0)/100;
+    const lastDetail = 4+payments.length;
+    const total = row(lastDetail+1,[text('Total recebido',' s="1"'),'<c/>','<c/>','<c/>',
+      payments.length?'<c s="5"><f>SUM(E5:E'+lastDetail+')</f><v>'+received+'</v></c>':number(0,5)]);
+    const columns = [34,30,23,20,23,19,23,58,...(closing?[24,20]:[])].map((width,index)=>
+      '<col min="'+(index+1)+'" max="'+(index+1)+'" width="'+width+'" customWidth="1"/>').join('');
+    return '<worksheet xmlns="'+namespace+'"><sheetViews><sheetView workbookViewId="0">'+
+      '<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>'+
+      '</sheetView></sheetViews><cols>'+columns+'</cols><sheetData>'+
+      row(1,[text(title,' s="1"')])+
+      row(2,[text(monthName(period)+' · '+description)])+
+      row(4,headings.slice(0,closing?10:8).map(label=>text(label,' s="1"')))+detailRows.join('')+total+
+      '</sheetData><autoFilter ref="A4:'+(closing?'J':'H')+lastDetail+'"/></worksheet>';
+  }
   const styles = '<styleSheet xmlns="'+namespace+'">'+
     '<numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="&quot;R$&quot; #,##0.00"/></numFmts>'+
     '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'+
@@ -703,7 +711,8 @@ function receiptSpreadsheet(period,payments,filter) {
     '<xf applyAlignment="1" xfId="0"><alignment wrapText="1" vertical="top"/></xf>'+
     '<xf numFmtId="165" applyNumberFormat="1" fontId="1" applyFont="1" xfId="0"/></cellXfs>'+
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
-  const overrides = [['workbook','sheet.main'],['worksheets/sheet1','worksheet'],['styles','styles']].map(([file,type])=>
+  const sheetParts = sheets.map((_,index)=>'worksheets/sheet'+(index+1));
+  const overrides = [['workbook','sheet.main'],...sheetParts.map(part=>[part,'worksheet']),['styles','styles']].map(([file,type])=>
     '<Override PartName="/xl/'+file+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.'+type+'+xml"/>').join('');
   const relationship = (id,type,target) => '<Relationship Id="rId'+id+'" Type="'+relations+'/'+type+'" Target="'+target+'"/>';
   return zipSpreadsheet({
@@ -712,11 +721,12 @@ function receiptSpreadsheet(period,payments,filter) {
       '<Default Extension="xml" ContentType="application/xml"/>'+overrides+'</Types>',
     '_rels/.rels':'<Relationships xmlns="'+packageRelations+'">'+relationship(1,'officeDocument','xl/workbook.xml')+'</Relationships>',
     'xl/workbook.xml':'<workbook xmlns="'+namespace+'" xmlns:r="'+relations+'"><bookViews><workbookView/></bookViews>'+
-      '<sheets><sheet name="Recebimentos" sheetId="1" r:id="rId1"/></sheets></workbook>',
+      '<sheets>'+sheets.map(({name},index)=>'<sheet name="'+name+'" sheetId="'+(index+1)+'" r:id="rId'+(index+1)+'"/>').join('')+'</sheets></workbook>',
     'xl/_rels/workbook.xml.rels':'<Relationships xmlns="'+packageRelations+'">'+
-      relationship(1,'worksheet','worksheets/sheet1.xml')+relationship(2,'styles','styles.xml')+'</Relationships>',
+      sheetParts.map((part,index)=>relationship(index+1,'worksheet',part+'.xml')).join('')+
+      relationship(sheets.length+1,'styles','styles.xml')+'</Relationships>',
     'xl/styles.xml':styles,
-    'xl/worksheets/sheet1.xml':sheet
+    ...Object.fromEntries(sheets.map((sheet,index)=>['xl/'+sheetParts[index]+'.xml',worksheet(sheet)]))
   });
 }
 function zipSpreadsheet(files) {
@@ -764,11 +774,26 @@ function zipSpreadsheet(files) {
   return new Blob([...contents,...directory,footer.buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 function downloadReceiptsSpreadsheet() {
-  const file = receiptSpreadsheet(reportPeriod,selectedReceiptPayments(),filterLabel(receiptFilters,receiptFilter));
+  downloadSpreadsheet(receiptSpreadsheet(reportPeriod,selectedReceiptPayments(),filterLabel(receiptFilters,receiptFilter)),
+    'Recebimentos_GM_Liber_'+reportPeriod+'.xlsx');
+}
+
+function downloadClosingSpreadsheet() {
+  const {entries,recovered,outstanding,carried,cutoff} = closingSummary(reportPeriod);
+  const description = 'Dados até '+dateLabel(cutoff);
+  const file = rentalSpreadsheet(reportPeriod,[
+    {name:'Pagamentos',title:'Pagamentos do fechamento',rows:[...entries.filter(row=>row.received),...recovered]},
+    {name:'Em aberto',title:'Aluguéis em aberto',rows:[...outstanding,...carried]},
+    {name:'Comparativo',title:'Pagos e em aberto na competência',rows:[...entries.filter(row=>row.received&&!partial(row)),...outstanding]}
+  ].map(sheet=>({...sheet,description,closing:true})));
+  downloadSpreadsheet(file,'Fechamento_GM_Liber_'+reportPeriod+'.xlsx');
+}
+
+function downloadSpreadsheet(file,filename) {
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'Recebimentos_GM_Liber_'+reportPeriod+'.xlsx';
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
@@ -801,6 +826,7 @@ function monthlyReport() {
   return '<section class="panel closing" id="closing" data-rent-report tabindex="-1" aria-labelledby="rentalClosingTitle"><div class="panel-head"><div class="closing-heading"><img id="closingLogo" alt="GM Liber Ltda Imobiliária"><h2 id="rentalClosingTitle">Fechamento mensal · '+monthName(reportPeriod)+'</h2></div>'+
     '<div class="actions closing-controls">'+action('view-closing-pdf','',preview?'Ocultar prévia do PDF':'Visualizar PDF')+
     '<button class="primary small" data-action="download-closing">Baixar PDF do mês</button>'+
+    action('download-closing-xlsx','','Baixar Excel do fechamento')+
     action('print-rental-section','closing','Imprimir')+'</div></div>'+
     (preview?'<div class="pdf-preview"><p class="meta"><a id="openPdf" target="_blank" rel="noopener">Abrir PDF em outra guia</a></p>'+
       '<iframe id="closingPdfFrame" title="Prévia do PDF de fechamento mensal"></iframe></div>':'')+
@@ -1522,6 +1548,7 @@ byId('content').onclick = async event => {
     case 'view-iptu': openIptuRecord(findIptuRecord(id));break;
     case 'save-iptu': downloadIptu(findIptuRecord(id));break;
     case 'download-closing': downloadClosingPdf();break;
+    case 'download-closing-xlsx': downloadClosingSpreadsheet();break;
     case 'download-receipts-xlsx': downloadReceiptsSpreadsheet();break;
     case 'clear-vehicle-query': vehicleFilters = {...defaultVehicleFilters};render();byId('vehicleQueryForm').elements.uf.focus();break;
     case 'print-solar': await printSolarComparison();break;
